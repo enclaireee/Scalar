@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		03729AE169E087575299858C /* FloatingPanelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 835E4A58BC4C4F80AE91D271 /* FloatingPanelController.swift */; };
 		1592001025E4B7FAA62218F5 /* VisualEffectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81E758E5FCFA38F7838CA8A5 /* VisualEffectView.swift */; };
+		A7C3E1F09B2D4E6F81A5C3D2 /* ScalarBrand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B9E2D7C1F3A5B6E8C0D2F41 /* ScalarBrand.swift */; };
 		5F7F52068C65C9A2E525647A /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5CB87EA3A9E806779D6B9C5 /* SettingsView.swift */; };
 		6A12E33626CE37E0FD577A5F /* PlotCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCCEE8EB6309EF01D162BE5D /* PlotCanvasView.swift */; };
 		6A79EEECBC17153D3BCCE7BC /* WorkbenchWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D8FD290D6F86D2E802ABBB4 /* WorkbenchWindowController.swift */; };
@@ -46,6 +47,7 @@
 		68C10E89CA96BF6CBD7767DC /* ServiceManagement.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ServiceManagement.framework; path = System/Library/Frameworks/ServiceManagement.framework; sourceTree = SDKROOT; };
 		703CFEDA23E6F0B8847EBB34 /* Scalar.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Scalar.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		72F92DA822A4D6224E1050B7 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		4B9E2D7C1F3A5B6E8C0D2F41 /* ScalarBrand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScalarBrand.swift; sourceTree = "<group>"; };
 		81E758E5FCFA38F7838CA8A5 /* VisualEffectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualEffectView.swift; sourceTree = "<group>"; };
 		835E4A58BC4C4F80AE91D271 /* FloatingPanelController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingPanelController.swift; sourceTree = "<group>"; };
 		9D8FD290D6F86D2E802ABBB4 /* WorkbenchWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkbenchWindowController.swift; sourceTree = "<group>"; };
@@ -111,6 +113,7 @@
 				835E4A58BC4C4F80AE91D271 /* FloatingPanelController.swift */,
 				63F7A278B9054642AB5FAB59 /* GlobalHotKeyManager.swift */,
 				1D49C8BF1EE5CB7AE2A610DA /* ScalarApp.swift */,
+				4B9E2D7C1F3A5B6E8C0D2F41 /* ScalarBrand.swift */,
 				81E758E5FCFA38F7838CA8A5 /* VisualEffectView.swift */,
 				9D8FD290D6F86D2E802ABBB4 /* WorkbenchWindowController.swift */,
 			);
@@ -299,6 +302,7 @@
 				6A12E33626CE37E0FD577A5F /* PlotCanvasView.swift in Sources */,
 				DDB4B0EF97A43A5856C18F84 /* QuickModeView.swift in Sources */,
 				797D22A894629D3E2261CBFF /* ScalarApp.swift in Sources */,
+				A7C3E1F09B2D4E6F81A5C3D2 /* ScalarBrand.swift in Sources */,
 				822667CACED0DA08F0B079E5 /* ScalarViewModel.swift in Sources */,
 				5F7F52068C65C9A2E525647A /* SettingsView.swift in Sources */,
 				6FBB408962FC849810F10589 /* UpdateWindowView.swift in Sources */,
@@ -314,6 +318,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = ScalarApp/Scalar.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
@@ -338,6 +343,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = ScalarApp/Scalar.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;

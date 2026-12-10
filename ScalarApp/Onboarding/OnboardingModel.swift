@@ -20,22 +20,22 @@ final class OnboardingModel {
 
         var id: Int { rawValue }
 
-        /// Small uppercase label shown above each step title.
-        var eyebrow: String {
+        /// Short name used for the progress indicator's tooltips and accessibility labels.
+        var shortTitle: String {
             switch self {
             case .welcome: return "Welcome"
             case .summon: return "Shortcut"
             case .tryIt: return "Quick Bar"
-            case .personalize: return "Preferences"
+            case .personalize: return "Conventions"
             case .workbench: return "Workbench"
-            case .ready: return "All Set"
+            case .ready: return "Done"
             }
         }
 
         var primaryActionTitle: String {
             switch self {
             case .welcome: return "Get Started"
-            case .ready: return "Start Calculating"
+            case .ready: return "Open Scalar"
             default: return "Continue"
             }
         }
@@ -57,27 +57,20 @@ final class OnboardingModel {
             }
         }
 
-        var symbolName: String {
-            switch self {
-            case .engineering: return "bolt.fill"
-            case .mathematics: return "function"
-            case .science: return "atom"
-            }
-        }
-
         var summary: String {
             switch self {
-            case .engineering: return "j-notation · SI prefixes · 4.7 k"
-            case .mathematics: return "i-notation · exact forms · 4700"
-            case .science: return "i-notation · scientific · 4.7e3"
+            case .engineering: return "j notation, SI prefixes, ∥ operator"
+            case .mathematics: return "i notation, plain decimals"
+            case .science: return "i notation, scientific notation"
             }
         }
 
-        var previewLatex: String {
+        /// The same two quantities written in this convention: a complex number and a resistance.
+        var previewLines: [String] {
             switch self {
-            case .engineering: return "Z = 3 + 4j"
-            case .mathematics: return "z = 3 + 4i"
-            case .science: return "4.7 \\times 10^{3}"
+            case .engineering: return ["Z = 3 + 4j", "R = 4.7\\,\\text{k}"]
+            case .mathematics: return ["z = 3 + 4i", "R = 4700"]
+            case .science: return ["z = 3 + 4i", "R = 4.7 \\times 10^{3}"]
             }
         }
 
@@ -135,7 +128,8 @@ final class OnboardingModel {
 
     var canGoBack: Bool { step != .welcome }
     var isLastStep: Bool { step == .ready }
-    var progressSteps: [Step] { Step.allCases }
+    /// Steps shown in the footer's progress indicator (Welcome has no footer).
+    var progressSteps: [Step] { Step.allCases.filter { $0 != .welcome } }
 
     func advance() {
         isRecordingShortcut = false
@@ -168,6 +162,15 @@ final class OnboardingModel {
             keyCode: settings.globalHotkeyKeyCode,
             carbonModifiers: settings.globalHotkeyModifiers
         )
+    }
+
+    /// The shortcut with a space before the key name, for running text ("⌥ Space").
+    var hotKeyProseString: String {
+        let key = HotKeyFormatter.keyName(for: settings.globalHotkeyKeyCode)
+        let full = hotKeyDisplayString
+        guard full.hasSuffix(key) else { return full }
+        let modifiers = String(full.dropLast(key.count))
+        return modifiers.isEmpty ? key : "\(modifiers) \(key)"
     }
 
     var hasPressedHotKey: Bool { hotKeyPressCount > 0 }

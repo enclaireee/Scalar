@@ -4,7 +4,8 @@ import QuartzCore
 import ScalarCore
 import SwiftUI
 
-/// Hosts Scalar's first-run welcome experience in a dedicated dark, borderless-feeling window.
+/// Hosts Scalar's first-run welcome tour in a borderless-feeling window that follows the app's
+/// light / dark appearance.
 ///
 /// Responsibilities beyond presentation:
 /// - Feeds live keyboard state (held modifiers, the hotkey's main key, shortcut recording) into
@@ -62,9 +63,8 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenNone]
-        // The tour is a brand moment: always render it dark, independent of the app theme.
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(srgbRed: 0.035, green: 0.043, blue: 0.118, alpha: 1)
+        // The tour follows the app's appearance (System / Light / Dark), like every other window.
+        window.backgroundColor = ScalarBrand.canvasNSColor
         window.standardWindowButton(.miniaturizeButton)?.isHidden = true
         window.standardWindowButton(.zoomButton)?.isHidden = true
         hosting.view.frame = NSRect(origin: .zero, size: OnboardingView.size)

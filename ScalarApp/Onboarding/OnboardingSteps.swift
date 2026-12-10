@@ -8,40 +8,74 @@ struct WelcomeStepView: View {
     let model: OnboardingModel
 
     var body: some View {
-        ZStack {
-            FloatingGlyphField()
-                .padding(-40)
+        VStack(spacing: 0) {
+            OnboardingAppIcon(size: 88)
+                .padding(.bottom, 24)
 
-            VStack(spacing: 0) {
-                AnimatedScalarMark(size: 116)
-                    .padding(.bottom, 34)
+            Text("Scalar")
+                .font(.system(size: 38, weight: .semibold))
+                .tracking(-0.9)
+                .foregroundStyle(.primary)
+                .onboardingReveal(3)
 
-                OnboardingTitle(text: "Welcome to Scalar", size: 40)
-                    .onboardingReveal(5)
+            Text("Symbolic math and engineering,\none keystroke away.")
+                .font(.system(size: 15))
+                .lineSpacing(2)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.top, 8)
+                .onboardingReveal(4)
 
-                OnboardingSubtitle(text: "Instant, local symbolic math and engineering —\none keystroke away from whatever you're doing.")
-                    .padding(.top, 12)
-                    .onboardingReveal(6)
+            WelcomeSpecimen()
+                .padding(.top, 34)
+                .onboardingReveal(6)
 
-                HStack(spacing: 8) {
-                    OnboardingBadge(symbolName: "bolt.fill", title: "Solves in under 1 ms")
-                    OnboardingBadge(symbolName: "lock.shield.fill", title: "100% offline")
-                    OnboardingBadge(symbolName: "cpu", title: "Native on Apple silicon")
+            Button {
+                withAnimation(OnboardingView.stepAnimation) {
+                    model.performPrimaryAction()
                 }
-                .padding(.top, 22)
-                .onboardingReveal(7)
+            } label: {
+                Text("Get Started")
+                    .frame(minWidth: 128)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .keyboardShortcut(.defaultAction)
+            .padding(.top, 38)
+            .onboardingReveal(7)
 
-                Button("Get Started") {
-                    withAnimation(OnboardingView.stepAnimation) {
-                        model.performPrimaryAction()
-                    }
-                }
-                .buttonStyle(OnboardingPrimaryButtonStyle(large: true))
-                .keyboardShortcut(.defaultAction)
-                .padding(.top, 36)
+            Text("Runs entirely on your Mac. No account, no network.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.tertiary)
+                .padding(.top, 14)
                 .onboardingReveal(8)
+        }
+    }
+}
+
+/// Three typeset results: what Scalar does, shown rather than described.
+private struct WelcomeSpecimen: View {
+    private let samples = [
+        "x = \\frac{3 \\pm \\sqrt{3}}{2}",
+        "\\int_0^{\\pi} \\sin x \\, dx = 2",
+        "10\\text{k} \\parallel 4.7\\text{k} \\approx 3.2\\text{k}"
+    ]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(samples.enumerated()), id: \.offset) { index, latex in
+                if index > 0 {
+                    Rectangle()
+                        .fill(ScalarBrand.border)
+                        .frame(width: 0.5, height: 30)
+                        .padding(.horizontal, 24)
+                }
+                MathFormulaView(latex: latex, fontSize: 15, color: Color.primary.opacity(0.62))
+                    .fixedSize()
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Examples: solving a quadratic, a definite integral, and two resistors in parallel")
     }
 }
 
@@ -63,29 +97,23 @@ struct SummonStepView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            OnboardingEyebrow(text: model.step.eyebrow)
-                .onboardingReveal(0)
+        OnboardingStepLayout(
+            title: "Open Scalar from anywhere",
+            message: "Press \(model.hotKeyProseString) now. It works on top of any app, even in full screen, and gets out of the way when you're done."
+        ) {
+            VStack(spacing: 0) {
+                keycapStage
+                    .onboardingReveal(2)
 
-            OnboardingTitle(text: "Summon Scalar from anywhere")
-                .padding(.top, 10)
-                .onboardingReveal(1)
+                statusLine
+                    .padding(.top, 30)
+                    .onboardingReveal(3)
 
-            OnboardingSubtitle(text: "Try the shortcut now. It works over any app — even full-screen — and gets out of the way the moment you're done.")
-                .padding(.top, 10)
-                .onboardingReveal(2)
-
-            keycapStage
-                .padding(.top, 42)
-                .onboardingReveal(3)
-
-            statusPill
-                .padding(.top, 34)
-                .onboardingReveal(4)
-
-            shortcutOptions
-                .padding(.top, 16)
-                .onboardingReveal(5)
+                shortcutOptions
+                    .padding(.top, 12)
+                    .onboardingReveal(4)
+            }
+            .padding(.bottom, 16)
         }
     }
 
@@ -99,19 +127,12 @@ struct SummonStepView: View {
 
     private var keycapStage: some View {
         ZStack {
-            Ellipse()
-                .fill(OnboardingPalette.electric.opacity(model.hasPressedHotKey ? 0.50 : 0.16))
-                .frame(width: 460, height: 80)
-                .blur(radius: 44)
-                .offset(y: 46)
-                .animation(.easeOut(duration: 0.5), value: model.hasPressedHotKey)
-
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 ForEach(Array(keycaps.enumerated()), id: \.element.id) { index, cap in
                     if index > 0 {
                         Text("+")
-                            .font(.system(size: 18, weight: .light))
-                            .foregroundStyle(OnboardingPalette.inkTertiary)
+                            .font(.system(size: 15, weight: .light))
+                            .foregroundStyle(.tertiary)
                     }
                     OnboardingKeycap(
                         spec: cap,
@@ -120,97 +141,73 @@ struct SummonStepView: View {
                     )
                 }
             }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 18)
-            .background(
-                PulseRing(trigger: model.hotKeyPressCount, color: OnboardingPalette.periwinkle, cornerRadius: 28)
-            )
-            .opacity(model.isRecordingShortcut ? 0.28 : 1)
-            .blur(radius: model.isRecordingShortcut ? 3 : 0)
+            .opacity(model.isRecordingShortcut ? 0.12 : 1)
             .animation(.easeOut(duration: 0.2), value: model.isRecordingShortcut)
-            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: keycaps)
+            .animation(.spring(response: 0.4, dampingFraction: 0.85), value: keycaps)
 
             if model.isRecordingShortcut {
-                VStack(spacing: 8) {
-                    Image(systemName: "keyboard")
-                        .font(.system(size: 22, weight: .light))
-                        .symbolEffect(.pulse, options: .repeating)
-                    Text("Press your new shortcut")
+                VStack(spacing: 6) {
+                    Text("Press the new shortcut")
                         .font(.system(size: 15, weight: .semibold))
-                    Text("Include ⌘, ⌥, ⌃ or ⇧ · Esc to cancel")
+                        .foregroundStyle(.primary)
+                    Text("Use at least one of ⌘ ⌥ ⌃ ⇧. Press Esc to cancel.")
                         .font(.system(size: 12))
-                        .foregroundStyle(OnboardingPalette.inkSecondary)
+                        .foregroundStyle(.secondary)
                 }
-                .foregroundStyle(OnboardingPalette.ink)
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .transition(.opacity)
             }
         }
-        .frame(height: 120)
+        .frame(height: 84)
     }
 
-    private var statusPill: some View {
-        HStack(spacing: 9) {
+    private var statusLine: some View {
+        HStack(spacing: 8) {
             if model.hasPressedHotKey {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(OnboardingPalette.success)
+                    .foregroundStyle(.green)
                     .symbolEffect(.bounce, value: model.hotKeyPressCount)
-                Text("Perfect — Scalar is always one keystroke away.")
-                    .foregroundStyle(OnboardingPalette.ink.opacity(0.92))
+                Text("That's it. Scalar is one shortcut away.")
+                    .foregroundStyle(.primary)
             } else if model.hotKeyConflict && !model.isRecordingShortcut {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(OnboardingPalette.amber)
-                Text("\(model.hotKeyDisplayString) is taken by another app — record a different shortcut.")
-                    .foregroundStyle(OnboardingPalette.ink.opacity(0.88))
+                    .foregroundStyle(.orange)
+                Text("\(model.hotKeyProseString) is already used by another app. Try a different shortcut.")
+                    .foregroundStyle(.primary)
             } else {
-                ListeningDot(color: model.isRecordingShortcut ? .red : OnboardingPalette.periwinkle)
-                Text(model.isRecordingShortcut ? "Listening for a new shortcut…" : "Waiting for \(model.hotKeyDisplayString)…")
-                    .foregroundStyle(OnboardingPalette.inkSecondary)
+                ListeningDot(color: model.isRecordingShortcut ? .red : .accentColor)
+                Text(model.isRecordingShortcut ? "Listening…" : "Waiting for \(model.hotKeyProseString)")
+                    .foregroundStyle(.secondary)
             }
         }
-        .font(.system(size: 13.5, weight: .medium))
-        .padding(.horizontal, 18)
-        .frame(height: 36)
-        .background(Capsule().fill(statusTint.opacity(statusTint == .white ? 0.05 : 0.12)))
-        .overlay(Capsule().strokeBorder(statusTint.opacity(statusTint == .white ? 0.10 : 0.35), lineWidth: 0.75))
-        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.hasPressedHotKey)
+        .font(.system(size: 13))
+        .frame(height: 20)
+        .animation(.easeOut(duration: 0.2), value: model.hasPressedHotKey)
         .animation(.easeOut(duration: 0.2), value: model.hotKeyConflict)
         .animation(.easeOut(duration: 0.18), value: model.isRecordingShortcut)
     }
 
-    private var statusTint: Color {
-        if model.hasPressedHotKey { return OnboardingPalette.success }
-        if model.hotKeyConflict && !model.isRecordingShortcut { return OnboardingPalette.amber }
-        return .white
-    }
-
     private var shortcutOptions: some View {
         HStack(spacing: 6) {
-            Text("Prefer something else?")
-                .foregroundStyle(OnboardingPalette.inkTertiary)
-
-            Button(model.isRecordingShortcut ? "Cancel" : "Record a new shortcut") {
+            Button(model.isRecordingShortcut ? "Cancel" : "Use a different shortcut") {
                 withAnimation(.easeOut(duration: 0.2)) {
                     model.isRecordingShortcut.toggle()
                 }
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(OnboardingPalette.periwinkle)
+            .buttonStyle(OnboardingLinkButtonStyle())
 
             if !isDefaultShortcut && !model.isRecordingShortcut {
-                Text("·").foregroundStyle(OnboardingPalette.inkTertiary)
+                Text("·")
+                    .foregroundStyle(.tertiary)
                 Button("Reset to ⌥ Space") {
                     model.applyRecordedShortcut(
                         keyCode: ScalarSettings.defaultHotkeyKeyCode,
                         modifiers: ScalarSettings.defaultHotkeyModifiers
                     )
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(OnboardingPalette.periwinkle)
+                .buttonStyle(OnboardingLinkButtonStyle())
             }
         }
-        .font(.system(size: 12.5, weight: .medium))
+        .font(.system(size: 12.5))
     }
 }
 
@@ -218,21 +215,23 @@ struct SummonStepView: View {
 private struct ListeningDot: View {
     var color: Color
     @State private var pulsing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
             Circle()
-                .fill(color.opacity(0.35))
-                .frame(width: 16, height: 16)
+                .fill(color.opacity(0.3))
+                .frame(width: 14, height: 14)
                 .scaleEffect(pulsing ? 1 : 0.4)
                 .opacity(pulsing ? 0 : 1)
             Circle()
                 .fill(color)
-                .frame(width: 7, height: 7)
+                .frame(width: 6, height: 6)
         }
-        .frame(width: 16, height: 16)
+        .frame(width: 14, height: 14)
         .onAppear {
-            withAnimation(.easeOut(duration: 1.3).repeatForever(autoreverses: false)) {
+            guard !reduceMotion else { return }
+            withAnimation(.easeOut(duration: 1.4).repeatForever(autoreverses: false)) {
                 pulsing = true
             }
         }
@@ -248,7 +247,6 @@ struct TryItStepView: View {
     private struct Example: Identifiable {
         let id: String
         let title: String
-        let symbolName: String
         let input: String
     }
 
@@ -275,35 +273,31 @@ struct TryItStepView: View {
     private var examples: [Example] {
         let unit = model.settings.imagUnit.rawValue
         return [
-            Example(id: "solve", title: "Solve", symbolName: "equal.square", input: "2x^2 - 6x + 3 = 0"),
-            Example(id: "parallel", title: "Parallel", symbolName: "pause", input: "10k || 4.7k"),
-            Example(id: "derivative", title: "Derivative", symbolName: "function", input: "d/dx ln(x^2 + 1)"),
-            Example(id: "integral", title: "Integral", symbolName: "sum", input: "int_0^pi sin(x) dx"),
-            Example(id: "phasor", title: "Phasor", symbolName: "angle", input: "3+4\(unit) to polar"),
-            Example(id: "matrix", title: "Matrix", symbolName: "square.grid.2x2", input: "[[1,2],[3,4]]^-1")
+            Example(id: "solve", title: "Solve", input: "2x^2 - 6x + 3 = 0"),
+            Example(id: "parallel", title: "Parallel", input: "10k || 4.7k"),
+            Example(id: "derivative", title: "Derivative", input: "d/dx ln(x^2 + 1)"),
+            Example(id: "integral", title: "Integral", input: "int_0^pi sin(x) dx"),
+            Example(id: "phasor", title: "Phasor", input: "3+4\(unit) to polar"),
+            Example(id: "matrix", title: "Matrix", input: "[[1,2],[3,4]]^-1")
         ]
     }
 
+    private var hasInput: Bool {
+        !demo.quickInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            OnboardingEyebrow(text: model.step.eyebrow)
-                .onboardingReveal(0)
+        OnboardingStepLayout(
+            title: "Type math the way you'd write it",
+            message: "Results update as you type. No Enter key, no special syntax."
+        ) {
+            VStack(spacing: 18) {
+                demoCard
+                    .onboardingReveal(2)
 
-            OnboardingTitle(text: "Write math like a human")
-                .padding(.top, 10)
-                .onboardingReveal(1)
-
-            OnboardingSubtitle(text: "Type it the way you'd write it on paper. Scalar solves, simplifies and converts as you type — no Enter key needed.")
-                .padding(.top, 10)
-                .onboardingReveal(2)
-
-            demoCard
-                .padding(.top, 26)
-                .onboardingReveal(3)
-
-            exampleChips
-                .padding(.top, 18)
-                .onboardingReveal(4)
+                exampleChips
+                    .onboardingReveal(3)
+            }
         }
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
@@ -323,24 +317,23 @@ struct TryItStepView: View {
         }
     }
 
-    // MARK: Demo card
+    // MARK: Demo card (mirrors the real Quick Bar, at its real width)
 
     private var demoCard: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Image(systemName: "function")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(OnboardingPalette.accentGradient)
-                    .frame(width: 24)
+                ScalarMark(size: 19, weight: 1.1)
+                    .foregroundStyle(hasInput ? Color.accentColor : Color.secondary)
+                    .animation(.easeOut(duration: 0.16), value: hasInput)
 
                 TextField(
                     "",
                     text: $demo.quickInput,
-                    prompt: Text("Calculate, solve, or plot…").foregroundStyle(Color.white.opacity(0.32))
+                    prompt: Text("Calculate, solve, or plot…").foregroundStyle(Color.primary.opacity(0.4))
                 )
                 .textFieldStyle(.plain)
                 .font(.system(size: 20))
-                .foregroundStyle(OnboardingPalette.ink)
+                .foregroundStyle(Color.primary)
                 .monospacedDigit()
                 .focused($inputFocused)
                 .onChange(of: demo.quickInput) { _, newValue in
@@ -354,47 +347,42 @@ struct TryItStepView: View {
                 }
 
                 if let ms = display.elapsedMs, display.error == nil, !display.latex.isEmpty {
-                    speedBadge(ms)
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    Text(Self.formatMilliseconds(ms))
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                        .help("Time the math engine spent on this result")
+                        .transition(.opacity)
                 }
             }
             .padding(.horizontal, 20)
             .frame(height: 58)
 
-            Rectangle()
-                .fill(OnboardingPalette.hairline)
-                .frame(height: 0.5)
-                .padding(.horizontal, 20)
+            HairlineDivider(inset: 20)
 
             resultArea
-                .frame(height: 124)
+                .frame(height: 122)
 
             actionStrip
                 .padding(.horizontal, 18)
                 .padding(.bottom, 14)
         }
-        .frame(width: 584)
-        .onboardingGlassCard(cornerRadius: 22, highlighted: inputFocused)
-        .animation(.easeOut(duration: 0.2), value: inputFocused)
+        .frame(width: 600)
+        .onboardingCard(cornerRadius: 20)
     }
 
     private var resultArea: some View {
         ZStack(alignment: .leading) {
             if display.isEmpty {
-                HStack(spacing: 8) {
-                    Image(systemName: "sparkles")
-                        .symbolEffect(.pulse, options: .repeating)
-                    Text("Results appear instantly as you type")
-                }
-                .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(OnboardingPalette.inkTertiary)
-                .transition(.opacity)
+                Text("Results appear here as you type")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.tertiary)
+                    .transition(.opacity)
             } else if let error = display.error {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.circle.fill")
-                        .foregroundStyle(OnboardingPalette.amber)
+                        .foregroundStyle(.orange)
                     Text(error)
-                        .foregroundStyle(OnboardingPalette.inkSecondary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
                 .font(.system(size: 13.5))
@@ -406,82 +394,61 @@ struct TryItStepView: View {
                     resultStack(showInterpreted: false, fontSize: 20)
                 }
                 .id(display.latex)
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .offset(y: 6)),
-                    removal: .opacity
-                ))
+                .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding(.horizontal, 22)
         .padding(.vertical, 12)
         .clipped()
-        .animation(.snappy(duration: 0.22), value: display)
+        .animation(.easeOut(duration: 0.18), value: display)
     }
 
     private func resultStack(showInterpreted: Bool, fontSize: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             if showInterpreted, !display.interpreted.isEmpty {
-                MathFormulaView(latex: display.interpreted, fontSize: 13, color: Color.white.opacity(0.48))
+                MathFormulaView(latex: display.interpreted, fontSize: 13, color: Color.primary.opacity(0.5))
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                MathFormulaView(latex: display.latex, fontSize: fontSize, color: .white)
+                MathFormulaView(latex: display.latex, fontSize: fontSize, color: .primary)
                     .padding(.vertical, 2)
             }
             if let secondary = display.secondary {
                 Text(secondary)
                     .font(.system(size: 13.5))
                     .monospacedDigit()
-                    .foregroundStyle(Color.white.opacity(0.62))
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
         }
     }
 
-    private func speedBadge(_ ms: Double) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: "bolt.fill")
-                .font(.system(size: 9.5, weight: .bold))
-            Text(Self.formatMilliseconds(ms))
-                .font(.system(size: 11, weight: .semibold))
-                .monospacedDigit()
-                .contentTransition(.numericText())
-        }
-        .foregroundStyle(OnboardingPalette.success)
-        .padding(.horizontal, 9)
-        .frame(height: 22)
-        .background(Capsule().fill(OnboardingPalette.success.opacity(0.12)))
-        .overlay(Capsule().strokeBorder(OnboardingPalette.success.opacity(0.28), lineWidth: 0.5))
-        .help("Time the native CAS engine spent on this result")
-    }
-
-    /// Mirrors the real Quick Bar's bottom strip: context-aware actions on the left, modes on the right.
+    /// Mirrors the real Quick Bar's bottom strip: suggested actions on the left, modes on the right.
     private var actionStrip: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 6) {
             let actions = Array(demo.quickActions.prefix(3))
             if actions.isEmpty {
-                Text("Context-aware actions appear here")
+                Text("Suggested actions appear here")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(OnboardingPalette.inkTertiary)
+                    .foregroundStyle(.tertiary)
                     .frame(height: 26)
             } else {
                 ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
                     HStack(spacing: 5) {
                         Image(systemName: action.systemImage)
                             .font(.system(size: 10.5))
-                            .foregroundStyle(OnboardingPalette.inkSecondary)
+                            .foregroundStyle(.secondary)
                         Text(action.title)
                             .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(OnboardingPalette.ink.opacity(0.88))
+                            .foregroundStyle(.primary)
                         Text("⌘\(index + 1)")
                             .font(.system(size: 10, weight: .medium, design: .rounded))
-                            .foregroundStyle(OnboardingPalette.inkTertiary)
+                            .foregroundStyle(.tertiary)
                     }
-                    .padding(.horizontal, 11)
+                    .padding(.horizontal, 10)
                     .frame(height: 26)
-                    .background(Capsule().fill(Color.white.opacity(0.07)))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
-                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                    .background(Capsule().fill(Color.primary.opacity(0.06)))
+                    .transition(.opacity)
                 }
             }
 
@@ -490,27 +457,28 @@ struct TryItStepView: View {
             HStack(spacing: 0) {
                 Text(model.settings.angleMode.displayName)
                     .padding(.horizontal, 9)
-                Rectangle().fill(Color.white.opacity(0.14)).frame(width: 0.5, height: 11)
+                Rectangle()
+                    .fill(Color.primary.opacity(0.14))
+                    .frame(width: 0.5, height: 11)
                 Text(model.settings.imagUnit.displayName)
                     .padding(.horizontal, 9)
             }
             .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-            .foregroundStyle(OnboardingPalette.ink.opacity(0.78))
+            .foregroundStyle(.secondary)
             .frame(height: 26)
-            .background(Capsule().fill(Color.white.opacity(0.07)))
+            .background(Capsule().fill(Color.primary.opacity(0.06)))
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: demo.quickActions.map(\.id))
+        .animation(.easeOut(duration: 0.2), value: demo.quickActions.map(\.id))
     }
 
     // MARK: Example chips
 
     private var exampleChips: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 ForEach(examples) { example in
                     ExampleChip(
                         title: example.title,
-                        symbolName: example.symbolName,
                         isActive: activeExampleID == example.id
                     ) {
                         play(example)
@@ -518,9 +486,9 @@ struct TryItStepView: View {
                     .help(example.input)
                 }
             }
-            Text("Tap an example — or click the bar and type your own.")
+            Text("Pick an example, or click the bar and type your own.")
                 .font(.system(size: 12))
-                .foregroundStyle(OnboardingPalette.inkTertiary)
+                .foregroundStyle(.tertiary)
         }
     }
 
@@ -651,34 +619,28 @@ struct TryItStepView: View {
 
 private struct ExampleChip: View {
     let title: String
-    let symbolName: String
     let isActive: Bool
     let action: () -> Void
     @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbolName)
-                    .font(.system(size: 10.5, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 12, weight: .medium))
-            }
-            .foregroundStyle(isActive ? Color.white : OnboardingPalette.ink.opacity(hovered ? 0.9 : 0.68))
-            .padding(.horizontal, 12)
-            .frame(height: 28)
-            .background(
-                Capsule().fill(isActive ? AnyShapeStyle(OnboardingPalette.accentGradientSoft) : AnyShapeStyle(Color.white.opacity(hovered ? 0.10 : 0.05)))
-            )
-            .overlay(
-                Capsule().strokeBorder(isActive ? OnboardingPalette.periwinkle.opacity(0.8) : Color.white.opacity(0.10), lineWidth: 0.75)
-            )
-            .shadow(color: OnboardingPalette.electric.opacity(isActive ? 0.45 : 0), radius: 10)
-            .contentShape(Capsule())
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(isActive ? Color.accentColor : (hovered ? Color.primary : Color.secondary))
+                .padding(.horizontal, 12)
+                .frame(height: 28)
+                .background(
+                    Capsule().fill(isActive ? Color.accentColor.opacity(0.12) : Color.primary.opacity(hovered ? 0.07 : 0.04))
+                )
+                .overlay(
+                    Capsule().strokeBorder(isActive ? Color.accentColor.opacity(0.35) : ScalarBrand.border, lineWidth: 0.5)
+                )
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .animation(.easeOut(duration: 0.18), value: isActive)
+        .animation(.easeOut(duration: 0.15), value: isActive)
         .animation(.easeOut(duration: 0.12), value: hovered)
     }
 }
@@ -689,48 +651,61 @@ struct PersonalizeStepView: View {
     let model: OnboardingModel
 
     var body: some View {
-        VStack(spacing: 0) {
-            OnboardingEyebrow(text: model.step.eyebrow)
-                .onboardingReveal(0)
-
-            OnboardingTitle(text: "Make it yours")
-                .padding(.top, 10)
-                .onboardingReveal(1)
-
-            OnboardingSubtitle(text: "Pick the conventions you think in. Everything can be fine-tuned later in Settings.")
-                .padding(.top, 10)
-                .onboardingReveal(2)
-
-            HStack(spacing: 14) {
-                ForEach(Array(OnboardingModel.Discipline.allCases.enumerated()), id: \.element.id) { index, discipline in
-                    DisciplineCard(
-                        discipline: discipline,
-                        isSelected: model.selectedDiscipline == discipline
-                    ) {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                            model.applyDiscipline(discipline)
+        OnboardingStepLayout(
+            title: "Choose your conventions",
+            message: "This sets how complex numbers and results are written. You can fine-tune everything later in Settings."
+        ) {
+            VStack(spacing: 28) {
+                HStack(spacing: 12) {
+                    ForEach(Array(OnboardingModel.Discipline.allCases.enumerated()), id: \.element.id) { index, discipline in
+                        DisciplineCard(
+                            discipline: discipline,
+                            isSelected: model.selectedDiscipline == discipline
+                        ) {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                model.applyDiscipline(discipline)
+                            }
                         }
+                        .onboardingReveal(2 + index)
                     }
-                    .onboardingReveal(3 + index)
                 }
-            }
-            .padding(.top, 30)
 
-            HStack(spacing: 30) {
-                OnboardingSegmentedControl(
-                    title: "Angles",
-                    options: [(AngleMode.rad, "RAD"), (AngleMode.deg, "DEG")],
-                    selection: model.settings.angleMode
-                ) { model.settings.angleMode = $0 }
+                HStack(spacing: 28) {
+                    HStack(spacing: 10) {
+                        Text("Angles")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.secondary)
+                        Picker("Angles", selection: Binding(
+                            get: { model.settings.angleMode },
+                            set: { model.settings.angleMode = $0 }
+                        )) {
+                            Text("Radians").tag(AngleMode.rad)
+                            Text("Degrees").tag(AngleMode.deg)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                    }
 
-                OnboardingSegmentedControl(
-                    title: "Appearance",
-                    options: AppTheme.allCases.map { ($0, $0.displayName) },
-                    selection: model.settings.theme
-                ) { model.applyTheme($0) }
+                    HStack(spacing: 10) {
+                        Text("Appearance")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.secondary)
+                        Picker("Appearance", selection: Binding(
+                            get: { model.settings.theme },
+                            set: { model.applyTheme($0) }
+                        )) {
+                            ForEach([AppTheme.system, .light, .dark]) { theme in
+                                Text(theme.displayName).tag(theme)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                }
+                .onboardingReveal(5)
             }
-            .padding(.top, 28)
-            .onboardingReveal(6)
         }
     }
 }
@@ -744,115 +719,49 @@ private struct DisciplineCard: View {
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top) {
-                    Image(systemName: discipline.symbolName)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(isSelected ? AnyShapeStyle(OnboardingPalette.accentGradient) : AnyShapeStyle(Color.white.opacity(0.09)))
-                        )
-                        .shadow(color: OnboardingPalette.electric.opacity(isSelected ? 0.6 : 0), radius: 10)
-
-                    Spacer(minLength: 0)
-
-                    ZStack {
-                        Circle()
-                            .strokeBorder(Color.white.opacity(isSelected ? 0 : 0.22), lineWidth: 1)
-                        if isSelected {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 18))
-                                .foregroundStyle(.white, OnboardingPalette.electric)
-                                .transition(.scale.combined(with: .opacity))
-                        }
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(discipline.previewLines, id: \.self) { latex in
+                        MathFormulaView(latex: latex, fontSize: 15, color: .primary)
+                            .fixedSize()
                     }
-                    .frame(width: 18, height: 18)
                 }
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(ScalarBrand.well)
+                )
 
-                MathFormulaView(latex: discipline.previewLatex, fontSize: 17, color: .white.opacity(0.92))
-                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .background(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(Color.black.opacity(0.22))
-                    )
-                    .padding(.top, 16)
-
-                Text(discipline.title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(OnboardingPalette.ink)
-                    .padding(.top, 14)
+                HStack(alignment: .center, spacing: 6) {
+                    Text(discipline.title)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 4)
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(isSelected ? Color.accentColor : Color.primary.opacity(0.22))
+                }
+                .padding(.top, 12)
 
                 Text(discipline.summary)
                     .font(.system(size: 11.5))
-                    .foregroundStyle(OnboardingPalette.inkSecondary)
+                    .foregroundStyle(.secondary)
                     .padding(.top, 3)
             }
-            .padding(16)
-            .frame(width: 214, alignment: .topLeading)
-            .onboardingGlassCard(cornerRadius: 18, highlighted: isSelected || hovered)
+            .padding(12)
+            .frame(width: 206, alignment: .topLeading)
+            .onboardingCard(cornerRadius: 14, isSelected: isSelected)
             .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(OnboardingPalette.accentGradient, lineWidth: 1.5)
-                    .opacity(isSelected ? 1 : 0)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(hovered && !isSelected ? 0.14 : 0), lineWidth: 1)
             )
-            .shadow(color: OnboardingPalette.electric.opacity(isSelected ? 0.35 : 0), radius: 22)
-            .scaleEffect(hovered && !isSelected ? 1.02 : 1)
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: hovered)
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: isSelected)
+        .animation(.easeOut(duration: 0.12), value: hovered)
+        .animation(.easeOut(duration: 0.2), value: isSelected)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
-
-/// Pill segmented control with a sliding white thumb.
-private struct OnboardingSegmentedControl<Value: Hashable>: View {
-    let title: String
-    let options: [(Value, String)]
-    let selection: Value
-    let onSelect: (Value) -> Void
-    @Namespace private var thumbNamespace
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Text(title)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(OnboardingPalette.inkSecondary)
-
-            HStack(spacing: 2) {
-                ForEach(Array(options.enumerated()), id: \.offset) { _, option in
-                    let isSelected = option.0 == selection
-                    Button {
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
-                            onSelect(option.0)
-                        }
-                    } label: {
-                        Text(option.1)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(isSelected ? Color(red: 0.06, green: 0.07, blue: 0.16) : OnboardingPalette.ink.opacity(0.7))
-                            .padding(.horizontal, 13)
-                            .frame(height: 26)
-                            .background {
-                                if isSelected {
-                                    Capsule()
-                                        .fill(Color.white)
-                                        .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-                                        .matchedGeometryEffect(id: "thumb", in: thumbNamespace)
-                                }
-                            }
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(3)
-            .background(Capsule().fill(Color.white.opacity(0.06)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.75))
-        }
     }
 }
 
@@ -862,56 +771,48 @@ struct WorkbenchStepView: View {
     let model: OnboardingModel
 
     var body: some View {
-        VStack(spacing: 0) {
-            OnboardingEyebrow(text: model.step.eyebrow)
-                .onboardingReveal(0)
-
-            OnboardingTitle(text: "When one line isn't enough")
-                .padding(.top, 10)
-                .onboardingReveal(1)
-
-            OnboardingSubtitle(text: "Expand the Quick Bar into the Workbench — a live engineering scratchpad with plots, an inspector and history.")
-                .padding(.top, 10)
-                .onboardingReveal(2)
-
-            HStack(alignment: .center, spacing: 34) {
-                VStack(alignment: .leading, spacing: 18) {
+        OnboardingStepLayout(
+            title: "When one line isn't enough",
+            message: "The Workbench is a scratchpad for longer problems, with variables, plots and history that stay live."
+        ) {
+            HStack(alignment: .center, spacing: 32) {
+                VStack(alignment: .leading, spacing: 16) {
                     FeatureRow(
                         symbolName: "list.bullet.rectangle.portrait",
                         title: "Live scratchpad",
-                        detail: "Variables cascade — change R and every dependent line updates."
+                        detail: "Change R and every line that uses it updates."
                     )
-                    .onboardingReveal(3)
+                    .onboardingReveal(2)
                     FeatureRow(
                         symbolName: "waveform.path.ecg",
-                        title: "Bode, pole-zero & 2D plots",
-                        detail: "Cutoff markers and stability margins at 120 fps."
+                        title: "Bode, pole-zero and 2D plots",
+                        detail: "With cutoff markers and stability margins."
                     )
-                    .onboardingReveal(4)
+                    .onboardingReveal(3)
                     FeatureRow(
                         symbolName: "clock.arrow.circlepath",
                         title: "Searchable history",
                         detail: "Pin, filter and reuse any past result."
                     )
-                    .onboardingReveal(5)
+                    .onboardingReveal(4)
 
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         MiniKeycap(text: "⌘")
                         MiniKeycap(text: "↩")
-                        Text("expands from the Quick Bar")
+                        Text("opens it from the Quick Bar")
                             .font(.system(size: 12))
-                            .foregroundStyle(OnboardingPalette.inkTertiary)
+                            .foregroundStyle(.secondary)
                             .padding(.leading, 4)
                     }
                     .padding(.top, 2)
-                    .onboardingReveal(6)
+                    .onboardingReveal(5)
                 }
-                .frame(width: 262, alignment: .leading)
+                .frame(width: 252, alignment: .leading)
 
                 WorkbenchMockCard()
-                    .onboardingReveal(4)
+                    .onboardingReveal(3)
             }
-            .padding(.top, 30)
+            .padding(.bottom, 8)
         }
     }
 }
@@ -924,32 +825,29 @@ private struct FeatureRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbolName)
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(OnboardingPalette.periwinkle)
-                .frame(width: 32, height: 32)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 28, height: 28)
                 .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(Color.white.opacity(0.07))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.10))
                 )
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(OnboardingPalette.ink)
+                    .foregroundStyle(.primary)
                 Text(detail)
                     .font(.system(size: 12))
-                    .foregroundStyle(OnboardingPalette.inkSecondary)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 }
 
-/// Illustrated miniature of the Workbench: an RC filter scratchpad and a self-drawing Bode plot.
+/// Miniature of the Workbench, styled like the real window: an RC filter scratchpad and a
+/// Bode plot that draws itself in.
 private struct WorkbenchMockCard: View {
     private struct Line: Identifiable {
         let id: Int
@@ -960,7 +858,7 @@ private struct WorkbenchMockCard: View {
     }
 
     private let lines: [Line] = [
-        Line(id: 1, input: "# RC Low-Pass Filter", resultLatex: nil, isComment: true, isHighlighted: false),
+        Line(id: 1, input: "# RC low-pass filter", resultLatex: nil, isComment: true, isHighlighted: false),
         Line(id: 2, input: "R = 4.7k", resultLatex: "4.7\\,\\text{k}", isComment: false, isHighlighted: false),
         Line(id: 3, input: "C = 100n", resultLatex: "100\\,\\text{n}", isComment: false, isHighlighted: false),
         Line(id: 4, input: "fc = 1/(2*pi*R*C)", resultLatex: "\\approx 338.6\\,\\text{Hz}", isComment: false, isHighlighted: true)
@@ -971,31 +869,31 @@ private struct WorkbenchMockCard: View {
             HStack(spacing: 6) {
                 Text("RC Filter")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(OnboardingPalette.ink)
+                    .foregroundStyle(.primary)
                     .padding(.horizontal, 10)
                     .frame(height: 22)
-                    .background(Capsule().fill(OnboardingPalette.electric.opacity(0.35)))
+                    .background(Capsule().fill(Color.accentColor.opacity(0.16)))
                 Text("Bode Lab")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(OnboardingPalette.inkTertiary)
+                    .foregroundStyle(.tertiary)
                     .padding(.horizontal, 8)
                 Image(systemName: "plus")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(OnboardingPalette.inkTertiary)
+                    .foregroundStyle(.tertiary)
                 Spacer(minLength: 0)
                 Image(systemName: "sidebar.right")
                     .font(.system(size: 11))
-                    .foregroundStyle(OnboardingPalette.inkTertiary)
+                    .foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 12)
             .frame(height: 38)
 
-            Rectangle().fill(OnboardingPalette.hairline).frame(height: 0.5)
+            HairlineDivider()
 
             VStack(spacing: 2) {
                 ForEach(lines) { line in
                     lineRow(line)
-                        .onboardingReveal(5 + line.id)
+                        .onboardingReveal(4 + line.id)
                 }
             }
             .padding(.horizontal, 8)
@@ -1007,30 +905,30 @@ private struct WorkbenchMockCard: View {
                 .padding(.bottom, 12)
         }
         .frame(width: 368)
-        .onboardingGlassCard(cornerRadius: 16)
+        .onboardingCard(cornerRadius: 14)
     }
 
     private func lineRow(_ line: Line) -> some View {
         HStack(spacing: 10) {
             Text("\(line.id)")
                 .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(line.isHighlighted ? OnboardingPalette.periwinkle : OnboardingPalette.inkTertiary)
+                .foregroundStyle(line.isHighlighted ? Color.accentColor : Color.primary.opacity(0.35))
                 .frame(width: 12, alignment: .trailing)
 
             if line.isComment {
                 Text(line.input)
                     .font(.system(size: 12, design: .monospaced).italic())
-                    .foregroundStyle(OnboardingPalette.inkSecondary)
+                    .foregroundStyle(.secondary)
             } else {
                 Text(line.input)
                     .font(.system(size: 12, weight: .medium, design: .monospaced))
-                    .foregroundStyle(OnboardingPalette.ink)
+                    .foregroundStyle(.primary)
             }
 
             Spacer(minLength: 6)
 
             if let latex = line.resultLatex {
-                MathFormulaView(latex: latex, fontSize: 13, color: Color.white.opacity(line.isHighlighted ? 0.95 : 0.7))
+                MathFormulaView(latex: latex, fontSize: 13, color: Color.primary.opacity(line.isHighlighted ? 0.95 : 0.6))
                     .fixedSize()
             }
         }
@@ -1038,7 +936,7 @@ private struct WorkbenchMockCard: View {
         .frame(height: 26)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(line.isHighlighted ? OnboardingPalette.electric.opacity(0.20) : Color.clear)
+                .fill(line.isHighlighted ? Color.accentColor.opacity(0.10) : Color.clear)
         )
     }
 }
@@ -1102,12 +1000,12 @@ private struct BodeSketch: View {
                         path.addLine(to: CGPoint(x: size.width, y: y))
                     }
                 }
-                .stroke(Color.white.opacity(0.07), lineWidth: 0.5)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
 
                 MagnitudeCurve(closed: true)
                     .fill(
                         LinearGradient(
-                            colors: [OnboardingPalette.electric.opacity(0.30), OnboardingPalette.electric.opacity(0)],
+                            colors: [Color.accentColor.opacity(0.16), Color.accentColor.opacity(0)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -1120,15 +1018,7 @@ private struct BodeSketch: View {
 
                 MagnitudeCurve()
                     .trim(from: 0, to: progress)
-                    .stroke(
-                        LinearGradient(
-                            colors: [OnboardingPalette.periwinkle, OnboardingPalette.electric],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ),
-                        style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
-                    )
-                    .shadow(color: OnboardingPalette.electric.opacity(0.6), radius: 6)
+                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
 
                 // −3 dB cutoff marker
                 Group {
@@ -1136,25 +1026,23 @@ private struct BodeSketch: View {
                         path.move(to: CGPoint(x: cutoff.x, y: 0))
                         path.addLine(to: CGPoint(x: cutoff.x, y: size.height))
                     }
-                    .stroke(OnboardingPalette.amber.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .stroke(Color.orange.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
 
                     Circle()
-                        .fill(OnboardingPalette.amber)
-                        .frame(width: 7, height: 7)
-                        .shadow(color: OnboardingPalette.amber, radius: 5)
+                        .fill(Color.orange)
+                        .frame(width: 6, height: 6)
                         .position(cutoff)
 
                     Text("−3 dB · 339 Hz")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(OnboardingPalette.amber)
+                        .foregroundStyle(.orange)
                         .padding(.horizontal, 7)
                         .frame(height: 18)
-                        .background(Capsule().fill(Color.black.opacity(0.55)))
-                        .overlay(Capsule().strokeBorder(OnboardingPalette.amber.opacity(0.45), lineWidth: 0.5))
+                        .background(Capsule().fill(ScalarBrand.surface))
+                        .overlay(Capsule().strokeBorder(Color.orange.opacity(0.4), lineWidth: 0.5))
                         .position(x: cutoff.x + 52, y: cutoff.y + 24)
                 }
                 .opacity(markerShown ? 1 : 0)
-                .scaleEffect(markerShown ? 1 : 0.9, anchor: .center)
             }
         }
         .onAppear {
@@ -1163,10 +1051,10 @@ private struct BodeSketch: View {
                 markerShown = true
                 return
             }
-            withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: 1.3).delay(0.75)) {
+            withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: 1.2).delay(0.6)) {
                 progress = 1
             }
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.7).delay(1.55)) {
+            withAnimation(.easeOut(duration: 0.3).delay(1.6)) {
                 markerShown = true
             }
         }
@@ -1191,55 +1079,49 @@ struct ReadyStepView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            MenuBarMock()
-                .onboardingReveal(0)
+        OnboardingStepLayout(
+            title: "Scalar is ready",
+            message: "It lives in your menu bar. Press \(model.hotKeyProseString) whenever you need it."
+        ) {
+            VStack(spacing: 0) {
+                MenuBarMock()
+                    .onboardingReveal(2)
 
-            OnboardingEyebrow(text: model.step.eyebrow)
-                .padding(.top, 52)
-                .onboardingReveal(1)
-
-            OnboardingTitle(text: "You're all set")
-                .padding(.top, 10)
-                .onboardingReveal(2)
-
-            OnboardingSubtitle(text: "Scalar lives quietly in your menu bar. Press \(model.hotKeyDisplayString) whenever math gets in the way.")
-                .padding(.top, 10)
+                VStack(spacing: 0) {
+                    PreferenceToggleRow(
+                        symbolName: "power",
+                        title: "Launch at login",
+                        detail: "Ready the moment you sign in.",
+                        isOn: Binding(
+                            get: { model.settings.launchAtLogin },
+                            set: { model.setLaunchAtLogin($0) }
+                        )
+                    )
+                    HairlineDivider()
+                        .padding(.leading, 56)
+                    PreferenceToggleRow(
+                        symbolName: "dock.rectangle",
+                        title: "Show in Dock",
+                        detail: "Off keeps Scalar in the menu bar only.",
+                        isOn: Binding(
+                            get: { model.settings.showDockIcon },
+                            set: { model.setShowDockIcon($0) }
+                        )
+                    )
+                }
+                .frame(width: 420)
+                .onboardingCard(cornerRadius: 12)
+                .padding(.top, 50)
                 .onboardingReveal(3)
 
-            VStack(spacing: 0) {
-                PreferenceToggleRow(
-                    symbolName: "power",
-                    title: "Launch at login",
-                    detail: "Be ready the moment you sign in.",
-                    isOn: Binding(
-                        get: { model.settings.launchAtLogin },
-                        set: { model.setLaunchAtLogin($0) }
-                    )
-                )
-                Rectangle().fill(OnboardingPalette.hairline).frame(height: 0.5).padding(.leading, 58)
-                PreferenceToggleRow(
-                    symbolName: "dock.rectangle",
-                    title: "Show in Dock",
-                    detail: "Off keeps Scalar menu-bar only.",
-                    isOn: Binding(
-                        get: { model.settings.showDockIcon },
-                        set: { model.setShowDockIcon($0) }
-                    )
-                )
+                HStack(spacing: 22) {
+                    shortcutLegend(keys: shortcutKeys, label: "Quick Bar")
+                    shortcutLegend(keys: ["⌘", "↩"], label: "Workbench")
+                    shortcutLegend(keys: ["⌘", ","], label: "Settings")
+                }
+                .padding(.top, 22)
+                .onboardingReveal(4)
             }
-            .frame(width: 440)
-            .onboardingGlassCard(cornerRadius: 16)
-            .padding(.top, 24)
-            .onboardingReveal(4)
-
-            HStack(spacing: 22) {
-                shortcutLegend(keys: shortcutKeys, label: "Quick Bar")
-                shortcutLegend(keys: ["⌘", "↩"], label: "Workbench")
-                shortcutLegend(keys: ["⌘", ","], label: "Settings")
-            }
-            .padding(.top, 22)
-            .onboardingReveal(5)
         }
     }
 
@@ -1249,8 +1131,8 @@ struct ReadyStepView: View {
                 MiniKeycap(text: key)
             }
             Text(label)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(OnboardingPalette.inkSecondary)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
                 .padding(.leading, 4)
         }
     }
@@ -1265,21 +1147,21 @@ private struct PreferenceToggleRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: symbolName)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(OnboardingPalette.periwinkle)
-                .frame(width: 30, height: 30)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.white.opacity(0.07))
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(ScalarBrand.well)
                 )
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(OnboardingPalette.ink)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.primary)
                 Text(detail)
                     .font(.system(size: 11.5))
-                    .foregroundStyle(OnboardingPalette.inkSecondary)
+                    .foregroundStyle(.secondary)
             }
 
             Spacer(minLength: 8)
@@ -1288,28 +1170,26 @@ private struct PreferenceToggleRow: View {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
-                .tint(OnboardingPalette.electric)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, 11)
     }
 }
 
-/// Stylised macOS menu bar pointing out where Scalar lives.
+/// A plain macOS menu bar showing where Scalar's ƒ sits once the tour is over.
 private struct MenuBarMock: View {
-    @State private var pulse = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        HStack(spacing: 15) {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+        HStack(spacing: 14) {
             Image(systemName: "applelogo")
                 .font(.system(size: 13))
             Text("Finder")
-                .font(.system(size: 12.5, weight: .bold))
+                .font(.system(size: 12.5, weight: .semibold))
             ForEach(["File", "Edit", "View", "Go"], id: \.self) { item in
                 Text(item)
                     .font(.system(size: 12.5))
-                    .foregroundStyle(OnboardingPalette.ink.opacity(0.72))
+                    .foregroundStyle(.secondary)
             }
 
             Spacer(minLength: 0)
@@ -1320,78 +1200,40 @@ private struct MenuBarMock: View {
                 .font(.system(size: 12.5))
             Image(systemName: "battery.75")
                 .font(.system(size: 13))
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 12))
             Text("Thu 9:41")
                 .font(.system(size: 12.5, weight: .medium))
                 .monospacedDigit()
         }
-        .foregroundStyle(OnboardingPalette.ink.opacity(0.9))
+        .foregroundStyle(.primary)
         .padding(.horizontal, 14)
-        .frame(width: 540, height: 30)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.white.opacity(0.08))
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.ultraThinMaterial).opacity(0.5))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75)
-        )
-        .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
+        .frame(width: 520, height: 28)
+        // No clipping here: the callout hangs below the bar.
+        .background(shape.fill(ScalarBrand.surface))
+        .overlay(shape.strokeBorder(ScalarBrand.border, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
         .accessibilityElement()
         .accessibilityLabel("Scalar's ƒ icon sits in the macOS menu bar")
     }
 
     private var scalarItem: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(OnboardingPalette.electric.opacity(0.55))
-                .frame(width: 28, height: 22)
-                .shadow(color: OnboardingPalette.electric.opacity(0.8), radius: pulse ? 12 : 4)
-
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(OnboardingPalette.periwinkle, lineWidth: 1.5)
-                .frame(width: 28, height: 22)
-                .scaleEffect(pulse ? 1.45 : 1)
-                .opacity(pulse ? 0 : 0.8)
-
-            Image(systemName: "function")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
-        }
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 0) {
-                Triangle()
-                    .fill(Color.white)
-                    .frame(width: 10, height: 5)
+        ScalarMark(size: 14.5, weight: 1.15)
+            .foregroundStyle(Color.white)
+            .frame(width: 30, height: 21)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color.accentColor)
+            )
+            .overlay(alignment: .bottom) {
                 Text("Scalar lives here")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.06, green: 0.07, blue: 0.16))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.primary)
                     .padding(.horizontal, 9)
                     .frame(height: 22)
-                    .background(Capsule().fill(Color.white))
+                    .background(Capsule().fill(ScalarBrand.surface))
+                    .overlay(Capsule().strokeBorder(ScalarBrand.border, lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.10), radius: 6, y: 3)
                     .fixedSize()
+                    .offset(y: 32)
             }
-            .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
-            .offset(y: 34)
-        }
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false).delay(0.8)) {
-                pulse = true
-            }
-        }
-    }
-}
-
-private struct Triangle: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.closeSubpath()
-        return path
     }
 }

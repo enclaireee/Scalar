@@ -174,11 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            let symbolConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-            let image = NSImage(systemSymbolName: "function", accessibilityDescription: "Scalar")?
-                .withSymbolConfiguration(symbolConfig)
-            image?.isTemplate = true
-            button.image = image
+            button.image = ScalarBrand.menuBarImage()
             button.toolTip = "Scalar (\(HotKeyFormatter.displayString(keyCode: settings.globalHotkeyKeyCode, carbonModifiers: settings.globalHotkeyModifiers)))"
             button.target = self
             button.action = #selector(statusBarButtonClicked(_:))

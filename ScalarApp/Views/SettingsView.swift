@@ -56,9 +56,7 @@ struct SettingsView: View {
     }
 
     private var detailBackground: Color {
-        colorScheme == .dark
-            ? Color(red: 0.115, green: 0.12, blue: 0.13).opacity(0.88)
-            : Color(red: 0.975, green: 0.977, blue: 0.982).opacity(0.92)
+        ScalarBrand.canvas.opacity(colorScheme == .dark ? 0.88 : 0.92)
     }
 
     private var hasPendingUpdate: Bool {
@@ -95,12 +93,21 @@ struct SettingsView: View {
 
             Spacer(minLength: 0)
 
-            Text("Scalar \(updater.currentVersion)")
-                .font(.system(size: 11))
-                .monospacedDigit()
-                .foregroundStyle(.tertiary)
-                .padding(.horizontal, 18)
-                .padding(.bottom, 16)
+            HStack(spacing: 8) {
+                ScalarAppIcon(size: 18)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Scalar")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text("Version \(updater.currentVersion)")
+                        .font(.system(size: 10.5))
+                        .monospacedDigit()
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 16)
+            .accessibilityElement(children: .combine)
         }
         .background(sidebarBackground)
     }

@@ -43,7 +43,7 @@ struct AboutScalarView: View {
                     .font(.system(size: 22, weight: .bold))
                     .padding(.bottom, 3)
 
-                Text("Native Engineering & Scientific Calculator")
+                Text("Symbolic math and engineering, one keystroke away.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 8)

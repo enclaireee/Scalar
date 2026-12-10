@@ -155,9 +155,8 @@ struct QuickModeView: View {
 
     private var inputBar: some View {
         HStack(alignment: .center, spacing: 12) {
-            Image(systemName: "function")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(hasInput ? Color.accentColor : Color.primary.opacity(0.75))
+            ScalarMark(size: 20, weight: 1.1)
+                .foregroundStyle(hasInput ? Color.accentColor : Color.primary.opacity(0.6))
                 .frame(width: 24, height: 24, alignment: .center)
                 .animation(.easeOut(duration: 0.16), value: hasInput)
 

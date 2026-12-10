@@ -58,9 +58,7 @@ struct ComprehensiveModeView: View {
     }
 
     private var canvasBackground: Color {
-        colorScheme == .dark
-            ? Color(red: 0.112, green: 0.118, blue: 0.132).opacity(0.93)
-            : Color(red: 0.976, green: 0.979, blue: 0.986).opacity(0.96)
+        ScalarBrand.canvas.opacity(colorScheme == .dark ? 0.93 : 0.96)
     }
 
     private var sidebarSurface: Color {
