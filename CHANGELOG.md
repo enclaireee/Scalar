@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Welcome tour**: Redesigned to match the rest of the app. It now follows the system or app appearance instead of being forced dark. The animated aurora, floating glyphs, glows, gradient text and blur transitions are gone, replaced by a calm canvas, native buttons and segmented controls, plain progress segments, and rewritten copy. The live Quick Bar demo now uses the real Quick Bar width and the Scalar mark.
 - **Main app branding**: Scalar Blue ships as the app's `AccentColor`, so selections, plots and prominent buttons use it (unless you chose your own accent in System Settings). The Quick Bar and the menu bar icon now use the Scalar ƒ mark instead of the generic `f(x)` symbol. The Settings sidebar shows the app icon and version, and the Workbench and Settings share the brand canvas colour.
 
+### Fixed
+- The welcome tour no longer opens hidden behind other windows on first launch, for example when Scalar was started from System Settings with **Open Anyway**. Clicking Scalar in the Dock while the tour is open now brings the tour forward instead of opening a Workbench window.
+
 ## [1.1.0] - 2026-12-10
 
 ### Added

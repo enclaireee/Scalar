@@ -101,8 +101,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
         guard let window else { return }
 
         if window.isVisible {
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            bringToFront()
             return
         }
 
@@ -110,14 +109,34 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
         window.center()
         window.alphaValue = 0
         showWindow(nil)
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        bringToFront()
 
         NSAnimationContext.runAnimationGroup { context in
             context.duration = reduceMotion ? 0.15 : 0.45
             context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
             window.animator().alphaValue = 1
         }
+
+        // At first launch macOS can refuse to activate Scalar: e.g. when Gatekeeper's
+        // "Open Anyway" launched it while System Settings keeps focus, or right after the switch
+        // from a menu-bar-only app to a regular one. Check again once launch has settled so the
+        // tour never ends up hidden behind another app.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard let self, !self.isFinishing, let window = self.window, window.isVisible, !window.isKeyWindow else {
+                return
+            }
+            self.bringToFront()
+        }
+    }
+
+    /// Activates Scalar and puts the tour above every other app's windows, even when macOS
+    /// declines the activation request.
+    private func bringToFront() {
+        guard let window else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
     }
 
     /// `true` while the tour is on screen and should receive the global shortcut.
@@ -134,8 +153,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
         }
         model.registerHotKeyPress()
         if let window, !window.isKeyWindow {
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            bringToFront()
         }
     }
 
