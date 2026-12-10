@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 import ScalarCore
 
@@ -15,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsHostingController: NSViewController?
     private var aboutWindow: NSWindow?
     private var updateWindow: NSWindow?
+    private var onboardingController: OnboardingWindowController?
     private var statusMenu: NSMenu?
     private var checkUpdatesMenuItem: NSMenuItem?
 
@@ -37,6 +39,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupMainMenu()
         setupStatusItem()
         setupGlobalHotKey()
+
+        // First launch (or a newer onboarding revision): greet the user with the welcome tour.
+        // Pass `-ScalarShowOnboarding YES` as a launch argument to preview it at any time.
+        if settings.needsOnboarding || UserDefaults.standard.bool(forKey: "ScalarShowOnboarding") {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                self?.showOnboarding()
+            }
+        }
 
         // Lazily check for updates in the background after startup so launch stays instant.
         Task { @MainActor [weak self] in
@@ -75,6 +86,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let aboutItem = NSMenuItem(title: "About Scalar", action: #selector(openAboutAction), keyEquivalent: "")
         aboutItem.target = self
         appMenu.addItem(aboutItem)
+
+        let welcomeItem = NSMenuItem(title: "Welcome Tour…", action: #selector(showOnboardingAction), keyEquivalent: "")
+        welcomeItem.target = self
+        appMenu.addItem(welcomeItem)
 
         let updatesItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdatesAction), keyEquivalent: "")
         updatesItem.target = self
@@ -194,6 +209,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         aboutItem.target = self
         menu.addItem(aboutItem)
 
+        let welcomeItem = NSMenuItem(title: "Welcome Tour…", action: #selector(showOnboardingAction), keyEquivalent: "")
+        welcomeItem.target = self
+        menu.addItem(welcomeItem)
+
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsAction), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -258,6 +277,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openSettingsAction() {
         openSettingsWindow()
+    }
+
+    @objc private func showOnboardingAction() {
+        showOnboarding()
     }
 
     @objc private func quitAction() {
@@ -382,7 +405,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupGlobalHotKey() {
         let manager = GlobalHotKeyManager { [weak self] in
-            self?.ensurePanelController().toggle()
+            guard let self else { return }
+            // While the welcome tour is on screen, the shortcut is part of the tour.
+            if let onboarding = self.onboardingController, onboarding.interceptsHotKey {
+                onboarding.handleHotKeyPressed()
+                return
+            }
+            self.ensurePanelController().toggle()
         }
         manager.register(
             keyCode: settings.globalHotkeyKeyCode,
@@ -424,6 +453,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onRestartEngine: { [weak self] in
                 self?.viewModel.restartEngine()
+            },
+            onShowWelcomeTour: { [weak self] in
+                self?.showOnboarding()
             }
         )
 
@@ -532,13 +564,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // MARK: - First-Run Welcome Tour
+
+    /// Presents the onboarding tour, or brings it forward if it is already open.
+    func showOnboarding() {
+        if let existing = onboardingController {
+            existing.present()
+            return
+        }
+
+        if panelController?.isVisible == true {
+            panelController?.hide()
+        }
+
+        let controller = OnboardingWindowController(
+            settings: settings,
+            onHotKeyChanged: { [weak self] keyCode, modifiers in
+                self?.updateGlobalHotKey(keyCode: keyCode, modifiers: modifiers)
+            },
+            onThemeChanged: { [weak self] theme in
+                self?.applyTheme(theme)
+            },
+            onDockIconChanged: { [weak self] _ in
+                self?.updateActivationPolicy()
+            },
+            isHotKeyRegistered: { [weak self] in
+                self?.hotKeyManager?.isRegistered ?? false
+            }
+        )
+        controller.onClosed = { [weak self] closed in
+            guard let self, self.onboardingController === closed else { return }
+            self.onboardingController = nil
+            self.updateActivationPolicy()
+        }
+        controller.onComplete = { [weak self] openQuickBar in
+            guard openQuickBar else { return }
+            Task { @MainActor [weak self] in
+                // Let the tour finish fading and the activation policy settle first.
+                try? await Task.sleep(for: .milliseconds(140))
+                self?.ensurePanelController().show()
+            }
+        }
+
+        onboardingController = controller
+        updateActivationPolicy()
+        controller.present()
+    }
+
     // MARK: - Appearance & Smart Dock Activation Policy
 
     /// Automatically promotes Scalar to `.regular` (Dock icon + `⌘Tab` + app menu bar) whenever
-    /// at least one Workbench window is open or the user opted into "Always Show Icon in Dock",
-    /// and returns cleanly to `.accessory` (menu-bar only) when all Workbench windows close.
+    /// at least one Workbench window or the welcome tour is open, or the user opted into
+    /// "Always Show Icon in Dock", and returns cleanly to `.accessory` (menu-bar only) afterwards.
     func updateActivationPolicy() {
-        let shouldBeRegular = !workbenchControllers.isEmpty || settings.showDockIcon
+        let shouldBeRegular = !workbenchControllers.isEmpty || settings.showDockIcon || onboardingController != nil
         let targetPolicy: NSApplication.ActivationPolicy = shouldBeRegular ? .regular : .accessory
         if NSApp.activationPolicy() != targetPolicy {
             NSApp.setActivationPolicy(targetPolicy)
@@ -555,5 +634,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.appearance = NSAppearance(named: .aqua)
         }
         panelController?.refreshAppearance()
+    }
+}
+
+// MARK: - Launch at Login
+
+/// Registers or unregisters Scalar as a login item via `SMAppService`.
+enum LoginItemService {
+    static func setEnabled(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            // Registration can fail for unsigned/dev builds; the preference still persists.
+        }
     }
 }

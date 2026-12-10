@@ -8,6 +8,8 @@ import SwiftUI
 final class GlobalHotKeyManager {
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
+    /// `false` when the last registration failed, e.g. because another app already owns the combination.
+    private(set) var isRegistered: Bool = false
     private let onTrigger: @MainActor () -> Void
 
     private static let signature: OSType = 0x53434C52 // 'SCLR'
@@ -50,6 +52,7 @@ final class GlobalHotKeyManager {
         if status == noErr {
             hotKeyRef = ref
         }
+        isRegistered = (status == noErr)
     }
 
     func unregister() {
@@ -57,6 +60,7 @@ final class GlobalHotKeyManager {
             UnregisterEventHotKey(hotKeyRef)
             self.hotKeyRef = nil
         }
+        isRegistered = false
     }
 
     private func installEventHandler() {

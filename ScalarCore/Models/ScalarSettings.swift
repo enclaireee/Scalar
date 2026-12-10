@@ -80,11 +80,16 @@ public final class ScalarSettings {
         static let mathFontSize = "scalar.mathFontSize"
         static let automaticallyCheckForUpdates = "scalar.automaticallyCheckForUpdates"
         static let updateFeedURL = "scalar.updateFeedURL"
+        static let completedOnboardingVersion = "scalar.completedOnboardingVersion"
     }
 
     public static let defaultHotkeyKeyCode: UInt32 = 49       // kVK_Space
     public static let defaultHotkeyModifiers: UInt32 = 2048   // Carbon optionKey (0x0800) = ⌥Space
     public static let defaultUpdateFeedURL = "https://api.github.com/repos/enclaireee/Scalar/releases/latest"
+
+    /// Revision of the first-run welcome experience. Bump it when the onboarding gains a step that
+    /// existing users should see once; anyone who completed an older revision is shown it again.
+    public static let currentOnboardingVersion = 1
 
     public var globalHotkeyKeyCode: UInt32 {
         didSet { defaults.set(Int(globalHotkeyKeyCode), forKey: Keys.globalHotkeyKeyCode) }
@@ -201,6 +206,23 @@ public final class ScalarSettings {
         didSet { defaults.set(updateFeedURL, forKey: Keys.updateFeedURL) }
     }
 
+    /// Onboarding revision the user last finished or dismissed (`0` = never seen).
+    /// Deliberately untouched by `resetToDefaults()` so resetting preferences never replays the welcome flow.
+    public var completedOnboardingVersion: Int {
+        didSet { defaults.set(completedOnboardingVersion, forKey: Keys.completedOnboardingVersion) }
+    }
+
+    /// `true` until the current onboarding revision has been completed or dismissed once.
+    public var needsOnboarding: Bool {
+        completedOnboardingVersion < Self.currentOnboardingVersion
+    }
+
+    public func markOnboardingCompleted() {
+        if completedOnboardingVersion < Self.currentOnboardingVersion {
+            completedOnboardingVersion = Self.currentOnboardingVersion
+        }
+    }
+
     public init(userDefaults: UserDefaults = .standard) {
         self.defaults = userDefaults
 
@@ -281,6 +303,7 @@ public final class ScalarSettings {
 
         self.automaticallyCheckForUpdates = userDefaults.object(forKey: Keys.automaticallyCheckForUpdates) as? Bool ?? true
         self.updateFeedURL = userDefaults.string(forKey: Keys.updateFeedURL) ?? Self.defaultUpdateFeedURL
+        self.completedOnboardingVersion = max(0, userDefaults.integer(forKey: Keys.completedOnboardingVersion))
     }
 
     public var parserOptions: ParserOptions {

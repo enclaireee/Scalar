@@ -166,7 +166,9 @@ Scalar understands natural mathematical and engineering notation out of the box.
 
 1. **Download** the latest macOS disk image (`Scalar-*-arm64.dmg`) from [**GitHub Releases**](https://github.com/enclaireee/Scalar/releases/latest).
 2. **Drag** **Scalar.app** into your **Applications** folder.
-3. **Launch** Scalar and press **`⌥ Space`** to start calculating from anywhere.
+3. **Launch** Scalar — a short welcome tour shows you the shortcut, lets you try the Quick Bar live, and sets your conventions. Then press **`⌥ Space`** to start calculating from anywhere.
+
+You can replay the tour anytime from **Welcome Tour…** in Scalar's menu bar menu or **Settings → General**.
 
 **Stay Up to Date Automatically:**
 Choose **Check for Updates…** from Scalar's menu bar icon, the About window, or **Settings → Updates**. Scalar verifies every download with SHA-256 and updates itself safely in one click.
@@ -234,6 +236,14 @@ USE_GIAC=0 ./scripts/build-release.sh
 
 # Check local toolchain & prerequisites without building
 ./scripts/build-release.sh --check-only
+```
+
+### Previewing the Welcome Tour
+
+The onboarding tour runs automatically until it has been completed once (`scalar.completedOnboardingVersion` in `UserDefaults`). To show it on every launch while developing, add `-ScalarShowOnboarding YES` to the Scheme's *Arguments Passed On Launch*, or run:
+
+```bash
+open -a Scalar --args -ScalarShowOnboarding YES
 ```
 
 ### Running Tests

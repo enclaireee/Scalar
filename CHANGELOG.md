@@ -5,6 +5,18 @@ All notable changes to **Scalar** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **First-Run Welcome Tour**: A dedicated, always-dark onboarding window on first launch with an animated aurora backdrop, a stroke-drawn ƒ mark, and depth-of-field transitions between six steps:
+  - **Welcome** — brand hero with floating math glyphs.
+  - **Shortcut** — tactile 3D keycaps that react to held modifiers and celebrate the real global hotkey; record a different shortcut inline, with a warning when another app already owns the combination.
+  - **Quick Bar** — a live demo powered by the real CAS engine, with a typewriter tour of solve, parallel, derivative, integral, phasor and matrix examples plus engine timing.
+  - **Preferences** — Electrical Engineering / Mathematics / Science presets (imaginary unit and number format), angle mode, and appearance.
+  - **Workbench** — feature overview with a self-drawing Bode plot of an RC filter.
+  - **All Set** — menu-bar locator, Launch at Login and Dock toggles, and a shortcut cheat sheet; finishing opens the Quick Bar.
+- Replay the tour anytime via **Welcome Tour…** in the menu bar menu, the app menu, or **Settings → General**. Developers can force it with the `-ScalarShowOnboarding YES` launch argument.
+
 ## [1.0.0] - 2026-12-10
 
 ### Added

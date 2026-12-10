@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 import SwiftUI
 import ScalarCore
 
@@ -40,6 +39,7 @@ struct SettingsView: View {
     var onDockIconChanged: (Bool) -> Void
     var onThemeChanged: (AppTheme) -> Void
     var onRestartEngine: () -> Void
+    var onShowWelcomeTour: (() -> Void)? = nil
 
     @State private var selectedTab: SettingsTab = .general
     @State private var hoveredTab: SettingsTab? = nil
@@ -225,6 +225,9 @@ struct SettingsView: View {
             }
 
             HStack(spacing: 8) {
+                if let onShowWelcomeTour {
+                    Button("Welcome Tour…") { onShowWelcomeTour() }.controlSize(.small)
+                }
                 Spacer(minLength: 0)
                 if confirmingReset {
                     Button("Cancel") { confirmingReset = false }.controlSize(.small)
@@ -676,11 +679,7 @@ struct SettingsView: View {
     }
 
     private func updateLoginItem(enabled: Bool) {
-        if #available(macOS 13.0, *) {
-            do {
-                if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            } catch {}
-        }
+        LoginItemService.setEnabled(enabled)
     }
 
     // MARK: - Reference Data

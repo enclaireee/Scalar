@@ -74,6 +74,33 @@ struct CoreModelsAndClientTests {
         #expect(s2.glassIntensity == 0.6)
     }
 
+    @Test("Onboarding completion persists and survives Reset Defaults")
+    @MainActor
+    func testOnboardingCompletionPersistence() {
+        let suiteName = "com.scalar.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let fresh = ScalarSettings(userDefaults: defaults)
+        #expect(fresh.completedOnboardingVersion == 0)
+        #expect(fresh.needsOnboarding == true)
+
+        fresh.markOnboardingCompleted()
+        #expect(fresh.completedOnboardingVersion == ScalarSettings.currentOnboardingVersion)
+        #expect(fresh.needsOnboarding == false)
+
+        let restored = ScalarSettings(userDefaults: defaults)
+        #expect(restored.needsOnboarding == false)
+
+        restored.resetToDefaults()
+        #expect(restored.needsOnboarding == false)
+        #expect(ScalarSettings(userDefaults: defaults).needsOnboarding == false)
+
+        // A user who finished an older onboarding revision sees the new one again.
+        defaults.set(ScalarSettings.currentOnboardingVersion - 1, forKey: "scalar.completedOnboardingVersion")
+        #expect(ScalarSettings(userDefaults: defaults).needsOnboarding == true)
+    }
+
     // MARK: - Scratchpad & History Persistence
 
     @Test("ScratchpadStore and HistoryStore persist JSON cleanly")
