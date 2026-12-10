@@ -1,7 +1,7 @@
 import ScalarCore
 import SwiftUI
 
-/// Root of Scalar's first-run welcome tour: the brand canvas, lit from above in Scalar Blue,
+/// Root of Scalar's first-run welcome tour: the brand canvas, lit from above,
 /// with its engineering-paper grid, the current step, and a navigation footer. Follows the app's
 /// light / dark appearance.
 struct OnboardingView: View {
@@ -38,6 +38,7 @@ struct OnboardingView: View {
             }
         }
         .frame(width: Self.size.width, height: Self.size.height)
+        .scalarInk()
         .ignoresSafeArea()
         .focusEffectDisabled()
         .background(hiddenShortcuts)

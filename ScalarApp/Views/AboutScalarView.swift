@@ -36,7 +36,7 @@ struct AboutScalarView: View {
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 84, height: 84)
-                    .shadow(color: ScalarBrand.midnight.opacity(0.28), radius: 10, y: 5)
+                    .shadow(color: ScalarBrand.shade.opacity(0.28), radius: 10, y: 5)
                     .padding(.bottom, 12)
 
                 Text("Scalar")
@@ -110,6 +110,7 @@ struct AboutScalarView: View {
         }
         .padding(24)
         .frame(width: 400)
+        .scalarInk()
         .background {
             ZStack {
                 ScalarBrand.canvas

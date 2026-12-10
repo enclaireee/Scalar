@@ -19,6 +19,7 @@ struct MainPanelView: View {
             onDismiss: onDismiss
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .scalarInk()
         .onChange(of: vm.settings.glassIntensity) { _, newVal in
             onGlassIntensityChanged(newVal)
         }

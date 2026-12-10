@@ -223,11 +223,11 @@ struct HotKeyRecorderView: View {
                 .padding(.horizontal, 12)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isRecording ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06))
+                        .fill(isRecording ? ScalarBrand.accent.opacity(0.14) : Color.primary.opacity(0.06))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(isRecording ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: 0.5)
+                        .strokeBorder(isRecording ? ScalarBrand.accent : Color.primary.opacity(0.12), lineWidth: 0.5)
                 )
             }
             .buttonStyle(.plain)

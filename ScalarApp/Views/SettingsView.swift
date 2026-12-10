@@ -3,7 +3,8 @@ import SwiftUI
 import ScalarCore
 
 /// Restrained, native macOS Settings window (`⌘,`) with tiled sidebar navigation (the selected
-/// tab's tile in the app icon's sapphire), raised grouped controls on the brand canvas, and a
+/// tab's tile in the app icon's material, its symbol in molten glass), raised grouped controls on
+/// the brand canvas, and a
 /// searchable built-in Reference tab.
 struct SettingsView: View {
     enum SettingsTab: String, CaseIterable, Identifiable {
@@ -73,6 +74,7 @@ struct SettingsView: View {
             detailCanvas.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 620, minHeight: 440)
+        .scalarInk()
         .ignoresSafeArea(.container, edges: .top)
     }
 
@@ -130,7 +132,7 @@ struct SettingsView: View {
                 Spacer(minLength: 0)
 
                 if tab == .updates && hasPendingUpdate {
-                    Circle().fill(Color.accentColor).frame(width: 6, height: 6)
+                    Circle().fill(ScalarBrand.accent).frame(width: 6, height: 6)
                 }
             }
             .padding(.horizontal, 10)
@@ -577,7 +579,7 @@ struct SettingsView: View {
                     HairlineDivider(inset: 14)
                     Text(installError)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(ScalarBrand.accentText)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                 }
@@ -670,7 +672,7 @@ struct SettingsView: View {
         case .error(let message):
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text("Update check failed").font(.system(size: 12.5)).foregroundStyle(.orange)
+                    Text("Update check failed").font(.system(size: 12.5)).foregroundStyle(ScalarBrand.accentText)
                     Spacer()
                     Button("Retry") {
                         installError = nil

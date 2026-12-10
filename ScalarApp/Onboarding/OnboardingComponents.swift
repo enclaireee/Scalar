@@ -15,10 +15,10 @@ struct OnboardingPaper: View {
         // Resolved here (not inside the Canvas) so the grid always matches the appearance.
         let minorColor = colorScheme == .dark
             ? Color.white.opacity(0.032)
-            : Color(red: 0.24, green: 0.30, blue: 0.55).opacity(0.055)
+            : ScalarBrand.ink.opacity(0.045)
         let majorColor = colorScheme == .dark
             ? Color.white.opacity(0.06)
-            : Color(red: 0.24, green: 0.30, blue: 0.55).opacity(0.10)
+            : ScalarBrand.ink.opacity(0.08)
 
         Canvas { context, size in
             var minorPath = Path()
@@ -87,7 +87,7 @@ struct OnboardingAppIcon: View {
     var body: some View {
         ScalarAppIcon(size: size, stemProgress: stem, barProgress: bar)
             .shadow(color: .black.opacity(0.10), radius: 1, y: 1)
-            .shadow(color: ScalarBrand.midnight.opacity(0.22), radius: size * 0.12, y: size * 0.06)
+            .shadow(color: ScalarBrand.shade.opacity(0.22), radius: size * 0.12, y: size * 0.06)
             .opacity(shown ? 1 : 0)
             .scaleEffect(shown ? 1 : 0.97)
             .onAppear(perform: play)
@@ -205,7 +205,7 @@ struct OnboardingMessage: View {
 
 extension View {
     /// Raised card on the canvas (see `scalarRaised`): lit from above with a specular top rim and
-    /// a midnight-tinted shadow. Selection draws an accent border and turns the shadow blue.
+    /// a neutral shadow. Selection draws an accent border and the light the glass throws.
     func onboardingCard(cornerRadius: CGFloat = 12, isSelected: Bool = false) -> some View {
         scalarRaised(cornerRadius: cornerRadius, isSelected: isSelected, elevation: .medium, clips: true)
     }
@@ -245,7 +245,7 @@ private struct OnboardingGhostButtonBody: View {
 struct OnboardingLinkButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(ScalarBrand.accentText)
             .opacity(configuration.isPressed ? 0.6 : 1)
             .contentShape(Rectangle())
     }
@@ -253,7 +253,7 @@ struct OnboardingLinkButtonStyle: ButtonStyle {
 
 // MARK: - Progress
 
-/// Five short segments, one per step after Welcome; reached steps fill with glossy Scalar Blue.
+/// Five short segments, one per step after Welcome; reached steps fill with molten glass.
 /// Earlier steps are clickable to jump back.
 struct OnboardingProgress: View {
     let steps: [OnboardingModel.Step]
@@ -338,7 +338,7 @@ struct OnboardingKeycap: View {
         ZStack(alignment: .top) {
             // Base: the part of the key you only see below the face.
             shape
-                .fill(dark ? Color(red: 0.055, green: 0.063, blue: 0.10) : Color(red: 0.78, green: 0.80, blue: 0.865))
+                .fill(dark ? Color.black : Color(nsColor: .scalarHex(0xCDD0D6)))
                 .frame(height: height)
                 .offset(y: travel)
 
@@ -348,15 +348,15 @@ struct OnboardingKeycap: View {
                     LinearGradient(
                         colors: dark
                             ? [Color(white: 0.245), Color(white: 0.205)]
-                            : [Color.white, Color(red: 0.965, green: 0.968, blue: 0.976)],
+                            : [Color.white, ScalarBrand.canvas],
                         startPoint: .top,
                         endPoint: .bottom
                     )
                 )
-                .overlay(shape.fill(Color.accentColor.opacity(isLit ? (dark ? 0.14 : 0.07) : 0)))
+                .overlay(shape.fill(ScalarBrand.accent.opacity(isLit ? (dark ? 0.14 : 0.07) : 0)))
                 .overlay(
                     shape.strokeBorder(
-                        isLit ? Color.accentColor.opacity(0.75) : (dark ? Color.white.opacity(0.08) : Color.black.opacity(0.10)),
+                        isLit ? ScalarBrand.accent.opacity(0.75) : (dark ? Color.white.opacity(0.08) : Color.black.opacity(0.10)),
                         lineWidth: isLit ? 1 : 0.5
                     )
                 )
@@ -380,8 +380,8 @@ struct OnboardingKeycap: View {
         .frame(width: spec.width, height: height + travel, alignment: .top)
         .shadow(
             color: isLit
-                ? Color.accentColor.opacity(dark ? 0.30 : 0.22)
-                : ScalarBrand.midnight.opacity(dark ? 0.50 : 0.12),
+                ? ScalarBrand.accent.opacity(dark ? 0.30 : 0.22)
+                : ScalarBrand.shade.opacity(dark ? 0.50 : 0.12),
             radius: isLit ? 10 : 7,
             y: 5
         )
@@ -392,7 +392,7 @@ struct OnboardingKeycap: View {
     }
 
     private var legendColor: Color {
-        if isLit { return .accentColor }
+        if isLit { return ScalarBrand.accentText }
         return colorScheme == .dark ? Color.white.opacity(0.85) : Color.black.opacity(0.70)
     }
 
@@ -447,6 +447,6 @@ struct MiniKeycap: View {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .strokeBorder(ScalarBrand.border, lineWidth: 0.5)
             )
-            .shadow(color: ScalarBrand.midnight.opacity(colorScheme == .dark ? 0.70 : 0.16), radius: 0, y: 1)
+            .shadow(color: ScalarBrand.shade.opacity(colorScheme == .dark ? 0.70 : 0.16), radius: 0, y: 1)
     }
 }

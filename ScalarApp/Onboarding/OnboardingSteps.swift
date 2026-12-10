@@ -169,11 +169,11 @@ struct SummonStepView: View {
                     .foregroundStyle(.primary)
             } else if model.hotKeyConflict && !model.isRecordingShortcut {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(ScalarBrand.accentText)
                 Text("\(model.hotKeyProseString) is already used by another app. Try a different shortcut.")
                     .foregroundStyle(.primary)
             } else {
-                ListeningDot(color: model.isRecordingShortcut ? .red : .accentColor)
+                ListeningDot(color: model.isRecordingShortcut ? .red : ScalarBrand.accent)
                 Text(model.isRecordingShortcut ? "Listening…" : "Waiting for \(model.hotKeyProseString)")
                     .foregroundStyle(.secondary)
             }
@@ -321,8 +321,8 @@ struct TryItStepView: View {
     private var demoCard: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                ScalarMark(size: 19, weight: 1.1)
-                    .foregroundStyle(hasInput ? Color.accentColor : Color.secondary)
+                ScalarMoltenMark(size: 19, weight: 1.1)
+                    .opacity(hasInput ? 1 : 0.6)
                     .animation(.easeOut(duration: 0.16), value: hasInput)
 
                 TextField(
@@ -379,7 +379,7 @@ struct TryItStepView: View {
             } else if let error = display.error {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.circle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(ScalarBrand.accentText)
                     Text(error)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -626,7 +626,7 @@ private struct ExampleChip: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12, weight: isActive ? .semibold : .medium))
-                .foregroundStyle(isActive ? Color.white : (hovered ? Color.primary : Color.secondary))
+                .foregroundStyle(isActive ? ScalarBrand.onInk : (hovered ? Color.primary : Color.secondary))
                 .padding(.horizontal, 12)
                 .frame(height: 28)
                 .background {
@@ -635,7 +635,7 @@ private struct ExampleChip: View {
                             .fill(Color.primary.opacity(hovered ? 0.07 : 0.04))
                             .overlay(Capsule().strokeBorder(ScalarBrand.border, lineWidth: 0.5))
                             .opacity(isActive ? 0 : 1)
-                        ScalarAccentGloss(shape: Capsule(), lift: 0.8)
+                        ScalarInkGloss(shape: Capsule(), lift: 0.8)
                             .opacity(isActive ? 1 : 0)
                     }
                 }
@@ -739,7 +739,7 @@ private struct DisciplineCard: View {
                     Spacer(minLength: 4)
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 14))
-                        .foregroundStyle(isSelected ? Color.accentColor : Color.primary.opacity(0.22))
+                        .foregroundStyle(isSelected ? ScalarBrand.accentText : Color.primary.opacity(0.22))
                 }
                 .padding(.top, 12)
 
@@ -865,7 +865,7 @@ private struct WorkbenchMockCard: View {
                     .foregroundStyle(.primary)
                     .padding(.horizontal, 10)
                     .frame(height: 22)
-                    .background(Capsule().fill(Color.accentColor.opacity(0.16)))
+                    .background(Capsule().fill(ScalarBrand.accent.opacity(0.16)))
                 Text("Bode Lab")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.tertiary)
@@ -905,7 +905,7 @@ private struct WorkbenchMockCard: View {
         HStack(spacing: 10) {
             Text("\(line.id)")
                 .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(line.isHighlighted ? Color.accentColor : Color.primary.opacity(0.35))
+                .foregroundStyle(line.isHighlighted ? ScalarBrand.accentText : Color.primary.opacity(0.35))
                 .frame(width: 12, alignment: .trailing)
 
             if line.isComment {
@@ -929,7 +929,7 @@ private struct WorkbenchMockCard: View {
         .frame(height: 26)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(line.isHighlighted ? Color.accentColor.opacity(0.10) : Color.clear)
+                .fill(line.isHighlighted ? ScalarBrand.accent.opacity(0.10) : Color.clear)
         )
     }
 }
@@ -998,7 +998,7 @@ private struct BodeSketch: View {
                 MagnitudeCurve(closed: true)
                     .fill(
                         LinearGradient(
-                            colors: [Color.accentColor.opacity(0.16), Color.accentColor.opacity(0)],
+                            colors: [ScalarBrand.accent.opacity(0.16), ScalarBrand.accent.opacity(0)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -1011,7 +1011,10 @@ private struct BodeSketch: View {
 
                 MagnitudeCurve()
                     .trim(from: 0, to: progress)
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
+                    .stroke(
+                        LinearGradient(gradient: ScalarBrand.moltenGradient, startPoint: .leading, endPoint: .trailing),
+                        style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+                    )
 
                 // −3 dB cutoff marker
                 Group {
@@ -1019,20 +1022,20 @@ private struct BodeSketch: View {
                         path.move(to: CGPoint(x: cutoff.x, y: 0))
                         path.addLine(to: CGPoint(x: cutoff.x, y: size.height))
                     }
-                    .stroke(Color.orange.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .stroke(ScalarBrand.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
 
                     Circle()
-                        .fill(Color.orange)
+                        .fill(ScalarBrand.accent)
                         .frame(width: 6, height: 6)
                         .position(cutoff)
 
                     Text("−3 dB · 339 Hz")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(ScalarBrand.accentText)
                         .padding(.horizontal, 7)
                         .frame(height: 18)
                         .background(Capsule().fill(ScalarBrand.surface))
-                        .overlay(Capsule().strokeBorder(Color.orange.opacity(0.4), lineWidth: 0.5))
+                        .overlay(Capsule().strokeBorder(ScalarBrand.accent.opacity(0.4), lineWidth: 0.5))
                         .position(x: cutoff.x + 52, y: cutoff.y + 24)
                 }
                 .opacity(markerShown ? 1 : 0)
@@ -1198,11 +1201,12 @@ private struct MenuBarMock: View {
     }
 
     private var scalarItem: some View {
-        ScalarMark(size: 14.5, weight: 1.15)
-            .foregroundStyle(Color.white)
+        ScalarMoltenMark(size: 14.5, weight: 1.15)
             .frame(width: 30, height: 21)
             .background(
-                ScalarAccentGloss(shape: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                // The status item's highlight, as macOS draws it: neutral, under the molten ƒ.
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color.primary.opacity(0.10))
             )
             .overlay(alignment: .bottom) {
                 Text("Scalar lives here")
@@ -1212,7 +1216,7 @@ private struct MenuBarMock: View {
                     .frame(height: 22)
                     .background(Capsule().fill(ScalarBrand.surface))
                     .overlay(Capsule().strokeBorder(ScalarBrand.border, lineWidth: 0.5))
-                    .shadow(color: ScalarBrand.midnight.opacity(0.16), radius: 6, y: 3)
+                    .shadow(color: ScalarBrand.shade.opacity(0.16), radius: 6, y: 3)
                     .fixedSize()
                     .offset(y: 32)
             }

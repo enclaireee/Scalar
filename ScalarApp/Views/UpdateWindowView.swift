@@ -35,7 +35,7 @@ struct UpdateWindowView: View {
             if let installError {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(ScalarBrand.accentText)
                     Text(installError)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
@@ -58,6 +58,7 @@ struct UpdateWindowView: View {
         }
         .padding(24)
         .frame(width: 448)
+        .scalarInk()
     }
 
     @ViewBuilder
@@ -113,7 +114,7 @@ struct UpdateWindowView: View {
         case .error:
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.circle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(ScalarBrand.accentText)
                 Text("Update Check Failed")
                     .font(.system(size: 15, weight: .semibold))
             }
@@ -183,7 +184,7 @@ struct UpdateWindowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.orange.opacity(0.08))
+                        .fill(ScalarBrand.accent.opacity(0.08))
                 )
 
         case .upToDate, .readyToInstall:

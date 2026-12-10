@@ -165,7 +165,7 @@ struct ScalarHoverButtonStyle: ButtonStyle {
 
     private func backgroundColor(isPressed: Bool) -> Color {
         if isActive {
-            let base = accentTint ? Color.accentColor : Color.primary
+            let base = accentTint ? ScalarBrand.accent : Color.primary
             if isPressed { return base.opacity(accentTint ? 0.20 : 0.13) }
             if isHovered { return base.opacity(accentTint ? 0.16 : 0.10) }
             return base.opacity(accentTint ? 0.12 : 0.08)

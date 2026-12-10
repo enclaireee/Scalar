@@ -49,7 +49,7 @@ struct QuickModeView: View {
     }
 
     private var pillInk: Color {
-        colorScheme == .dark ? Color.white.opacity(0.90) : Color.black.opacity(0.84)
+        ScalarBrand.ink
     }
 
     private var pillSecondaryInk: Color {
@@ -127,7 +127,7 @@ struct QuickModeView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // Scalar Blue light falling from behind the ƒ mark onto the glass.
+        // Neutral light falling from above the ƒ mark onto the glass.
         .background(ScalarAmbientLight(source: UnitPoint(x: 0.03, y: 0), intensity: 0.6))
         .clipped()
         .animation(revealAnimation, value: hasInput)
@@ -157,8 +157,8 @@ struct QuickModeView: View {
 
     private var inputBar: some View {
         HStack(alignment: .center, spacing: 12) {
-            ScalarMark(size: 20, weight: 1.1)
-                .foregroundStyle(hasInput ? Color.accentColor : Color.primary.opacity(0.6))
+            ScalarMoltenMark(size: 20, weight: 1.1)
+                .opacity(hasInput ? 1 : 0.6)
                 .frame(width: 24, height: 24, alignment: .center)
                 .animation(.easeOut(duration: 0.16), value: hasInput)
 
@@ -231,7 +231,7 @@ struct QuickModeView: View {
                     if parsed.wasAutoBalanced {
                         Text("auto-closed")
                             .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.orange.opacity(0.85))
+                            .foregroundStyle(ScalarBrand.accentText)
                             .fixedSize()
                     }
                 }
@@ -250,7 +250,7 @@ struct QuickModeView: View {
                 HStack(alignment: .center, spacing: 8) {
                     Image(systemName: "exclamationmark.circle.fill")
                         .font(.system(size: 14))
-                        .foregroundStyle(.orange.opacity(0.9))
+                        .foregroundStyle(ScalarBrand.accentText)
                     Text(error)
                         .font(.system(size: 13.5))
                         .foregroundStyle(.secondary)
@@ -444,14 +444,14 @@ struct QuickModeView: View {
                                         Text(vm.showInlineMiniPlot ? "Hide Plot" : (isBode ? "Bode" : "Plot"))
                                             .font(.system(size: 11.5, weight: .medium))
                                     }
-                                    .foregroundStyle(vm.showInlineMiniPlot ? Color.accentColor : pillInk)
+                                    .foregroundStyle(vm.showInlineMiniPlot ? ScalarBrand.accentText : pillInk)
                                     .padding(.horizontal, 12)
                                     .frame(height: Self.stripControlHeight)
                                 }
                                 .buttonStyle(.plain)
                                 .scalarGlassCapsule(
                                     interactive: true,
-                                    tint: vm.showInlineMiniPlot ? Color.accentColor.opacity(0.22) : nil
+                                    tint: vm.showInlineMiniPlot ? ScalarBrand.accent.opacity(0.16) : nil
                                 )
 
                             case .quickAction(let action, let idx):

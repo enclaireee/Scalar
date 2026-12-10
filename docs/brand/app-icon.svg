@@ -1,43 +1,48 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!--
+    Scalar app icon, flat vector reference: a neutral porcelain plate and the ƒ poured in molten
+    glass. The shipped icon is the 3D render (scalar-icon-light.png / scalar-icon-dark.png); this
+    file keeps the ƒ geometry that ScalarApp/App/ScalarBrand.swift draws from.
+  -->
   <defs>
-    <!-- Scalar signature deep sapphire-to-midnight palette -->
-    <linearGradient id="bg" x1="160" y1="100" x2="864" y2="924" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#3E56BA"/>
-      <stop offset="0.52" stop-color="#273680"/>
-      <stop offset="1" stop-color="#171D52"/>
+    <!-- Neutral plate: light #FFFFFF -> #E7E9EE (dark plate: #2A2C33 -> #0B0C0E) -->
+    <linearGradient id="plate" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E7E9EE"/>
     </linearGradient>
-
-    <!-- Subtle top-left ambient lift for Liquid Glass harmony -->
-    <radialGradient id="glow" cx="30%" cy="22%" r="65%">
-      <stop offset="0" stop-color="#7B96FF" stop-opacity="0.22"/>
-      <stop offset="1" stop-color="#7B96FF" stop-opacity="0"/>
-    </radialGradient>
 
     <!-- Hairline specular rim -->
     <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.24"/>
-      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.06"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#0E0F13" stop-opacity="0.06"/>
+    </linearGradient>
+
+    <!-- Molten glass: amber at the top of the stroke, orange through the body, ember where it pools -->
+    <linearGradient id="molten" x1="0" y1="257.6" x2="0" y2="771" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC21A"/>
+      <stop offset="0.5" stop-color="#FF6A10"/>
+      <stop offset="1" stop-color="#E8261A"/>
     </linearGradient>
 
     <filter id="tileShadow" x="-16%" y="-16%" width="132%" height="136%">
-      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#070B24" flood-opacity="0.30"/>
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#0E0F13" flood-opacity="0.18"/>
     </filter>
 
-    <filter id="markShadow" x="-25%" y="-25%" width="150%" height="150%">
-      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#090E2B" flood-opacity="0.26"/>
+    <!-- The glass throws its own orange light -->
+    <filter id="castLight" x="-30%" y="-25%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#FF6A10" flood-opacity="0.32"/>
     </filter>
   </defs>
 
   <!-- Standard macOS icon squircle: 824×824 inset 100px -->
   <g filter="url(#tileShadow)">
-    <rect x="100" y="100" width="824" height="824" rx="186" ry="186" fill="url(#bg)"/>
+    <rect x="100" y="100" width="824" height="824" rx="186" ry="186" fill="url(#plate)"/>
   </g>
-  <rect x="100" y="100" width="824" height="824" rx="186" ry="186" fill="url(#glow)"/>
   <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" ry="184.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
 
   <!-- Minimal geometric italic ƒ mark, optically centered at (512, 512) -->
-  <g filter="url(#markShadow)" fill="none" stroke="#FFFFFF" stroke-width="58" stroke-linecap="round" stroke-linejoin="round">
+  <g filter="url(#castLight)" fill="none" stroke="url(#molten)" stroke-width="58" stroke-linecap="round" stroke-linejoin="round">
     <path d="M 642 322 C 618 272 554 274 536 334 C 520 388 504 590 488 688 C 474 752 416 758 384 712"/>
     <path d="M 432 472 L 598 472"/>
   </g>

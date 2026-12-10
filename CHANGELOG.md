@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Rebrand: the molten drop**: Scalar's app now matches the new Scalar website. The app icon is the ƒ poured in molten glass (amber at the top, orange through the body, ember where it pools) on a porcelain plate, with a graphite plate in dark mode. Molten orange (`#FF6A10`) replaces Scalar Blue as the `AccentColor`, and orange text uses the darker Kiln tone (`#B93C0A` light, `#FF8A3D` dark) so it passes WCAG AA. Grounds are porcelain and graphite, raised surfaces white and `#17181C`, and text uses the brand inks. The ƒ in the Quick Bar and the welcome tour is filled with the molten gradient; the menu bar icon stays a template image. Glass, shadows and the ambient light are neutral, with no blue tint. Primary buttons and selected pills are ink capsules. Plots draw the primary curve in the molten gradient and secondary curves in the secondary ink, told apart by dash patterns. System orange is no longer used, so warnings and markers share the brand orange.
+
 ## [1.1.1] - 2026-12-10
 
 ### Changed

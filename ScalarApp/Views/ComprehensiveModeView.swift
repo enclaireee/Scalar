@@ -66,11 +66,11 @@ struct ComprehensiveModeView: View {
     }
 
     private var glassInk: Color {
-        colorScheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.84)
+        ScalarBrand.ink
     }
 
     private var glassSecondaryInk: Color {
-        colorScheme == .dark ? Color.white.opacity(0.68) : Color.black.opacity(0.58)
+        ScalarBrand.inkSecondary
     }
 
     var body: some View {
@@ -182,6 +182,7 @@ struct ComprehensiveModeView: View {
                 commitTabRename(sheetID: wasEditing)
             }
         }
+        .scalarInk()
     }
 
     // MARK: - Unified 52pt Native Window Toolbar
@@ -197,13 +198,13 @@ struct ComprehensiveModeView: View {
                 } label: {
                     Image(systemName: "sidebar.left")
                         .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(vm.showHistoryDrawer ? Color.accentColor : glassInk)
+                        .foregroundStyle(vm.showHistoryDrawer ? ScalarBrand.accentText : glassInk)
                         .frame(width: Self.toolbarIslandHeight, height: Self.toolbarIslandHeight)
                 }
                 .buttonStyle(.plain)
                 .scalarGlassCircle(
                     interactive: true,
-                    tint: vm.showHistoryDrawer ? Color.accentColor.opacity(0.24) : nil
+                    tint: vm.showHistoryDrawer ? ScalarBrand.accent.opacity(0.18) : nil
                 )
                 .help("Toggle History")
                 .fixedSize()
@@ -408,7 +409,7 @@ struct ComprehensiveModeView: View {
         .frame(height: Self.toolbarIslandHeight)
         .scalarGlassCapsule(
             interactive: true,
-            tint: isActive ? Color.accentColor.opacity(colorScheme == .dark ? 0.28 : 0.18) : nil
+            tint: isActive ? ScalarBrand.accent.opacity(colorScheme == .dark ? 0.22 : 0.18) : nil
         )
         .contentShape(Capsule())
         .onHover { hovering in
@@ -538,11 +539,11 @@ struct ComprehensiveModeView: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(isActive ? Color.accentColor : glassInk)
+                .foregroundStyle(isActive ? ScalarBrand.accentText : glassInk)
                 .frame(width: 28, height: 24)
                 .background(
                     Capsule()
-                        .fill(isActive ? Color.accentColor.opacity(0.18) : Color.clear)
+                        .fill(isActive ? ScalarBrand.accent.opacity(0.18) : Color.clear)
                 )
         }
         .buttonStyle(.plain)
@@ -633,13 +634,13 @@ struct ComprehensiveModeView: View {
                 HStack(spacing: 3) {
                     if isPinnedOverlay {
                         Circle()
-                            .fill(Color.accentColor)
+                            .fill(ScalarBrand.accent)
                             .frame(width: 5, height: 5)
                     }
                     Text("\(index + 1)")
                         .font(.system(size: 11, weight: .regular))
                         .monospacedDigit()
-                        .foregroundStyle(isSelected ? Color.accentColor.opacity(0.85) : Color.secondary.opacity(0.35))
+                        .foregroundStyle(isSelected ? ScalarBrand.accentText : Color.secondary.opacity(0.35))
                 }
                 .frame(width: 24, alignment: .trailing)
                 .offset(y: 0.5)
@@ -698,7 +699,7 @@ struct ComprehensiveModeView: View {
                     if let err = line.lastError, !err.isEmpty {
                         Text(err)
                             .font(.system(size: 12))
-                            .foregroundStyle(.orange.opacity(0.9))
+                            .foregroundStyle(ScalarBrand.accentText)
                             .lineLimit(1)
                             .frame(maxWidth: answerMaxWidth, alignment: .trailing)
                     } else if let latex = line.lastLatex, !latex.isEmpty {
@@ -750,7 +751,7 @@ struct ComprehensiveModeView: View {
                             } label: {
                                 Image(systemName: "slider.horizontal.3")
                                     .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(isScrubberOpen ? Color.accentColor : Color.secondary)
+                                    .foregroundStyle(isScrubberOpen ? ScalarBrand.accentText : Color.secondary)
                                     .frame(width: 24, height: 24)
                             }
                             .buttonStyle(ScalarHoverButtonStyle(cornerRadius: 7, isActive: isScrubberOpen, accentTint: true))
@@ -776,7 +777,7 @@ struct ComprehensiveModeView: View {
                         } label: {
                             Image(systemName: "sparkle.magnifyingglass")
                                 .font(.system(size: 11))
-                                .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                                .foregroundStyle(isSelected ? ScalarBrand.accentText : Color.secondary)
                                 .frame(width: 24, height: 24)
                         }
                         .buttonStyle(ScalarHoverButtonStyle(cornerRadius: 7))
@@ -810,7 +811,7 @@ struct ComprehensiveModeView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(
                     isSelected
-                        ? Color.accentColor.opacity(colorScheme == .dark ? 0.11 : 0.075)
+                        ? ScalarBrand.accent.opacity(colorScheme == .dark ? 0.11 : 0.075)
                         : (isHovered ? Color.primary.opacity(0.04) : Color.clear)
                 )
         )
@@ -818,7 +819,7 @@ struct ComprehensiveModeView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(
                     isSelected
-                        ? Color.accentColor.opacity(colorScheme == .dark ? 0.32 : 0.26)
+                        ? ScalarBrand.accent.opacity(colorScheme == .dark ? 0.32 : 0.26)
                         : Color.clear,
                     lineWidth: 0.5
                 )
@@ -1212,12 +1213,12 @@ struct ComprehensiveModeView: View {
         return HStack(spacing: 8) {
             Text(binding.isFunction ? "fn" : "var")
                 .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                .foregroundStyle(binding.isFunction ? Color.indigo : Color.accentColor)
+                .foregroundStyle(binding.isFunction ? ScalarBrand.inkSecondary : ScalarBrand.accentText)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1.5)
                 .background(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill((binding.isFunction ? Color.indigo : Color.accentColor).opacity(0.13))
+                        .fill((binding.isFunction ? ScalarBrand.inkSecondary : ScalarBrand.accent).opacity(0.13))
                 )
 
             Text(binding.name)
@@ -1333,7 +1334,7 @@ struct ComprehensiveModeView: View {
         if lower.contains("unstable") {
             tint = .red
         } else if lower.contains("marginal") {
-            tint = .orange
+            tint = ScalarBrand.accentText
         } else {
             tint = .green
         }
@@ -1454,7 +1455,7 @@ struct ComprehensiveModeView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 9))
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(ScalarBrand.accentText)
                         Text("\(vm.pinnedPlotLineIDs.count) pinned")
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(.secondary)
@@ -1470,7 +1471,7 @@ struct ComprehensiveModeView: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Capsule().fill(Color.accentColor.opacity(0.10)))
+                    .background(Capsule().fill(ScalarBrand.accent.opacity(0.10)))
                 }
 
                 Spacer(minLength: 8)
@@ -1490,14 +1491,14 @@ struct ComprehensiveModeView: View {
                             Text("Range")
                                 .font(.system(size: 11, weight: .medium))
                         }
-                        .foregroundStyle(vm.hasCustomPlotRange ? Color.accentColor : glassSecondaryInk)
+                        .foregroundStyle(vm.hasCustomPlotRange ? ScalarBrand.accentText : glassSecondaryInk)
                         .padding(.horizontal, 10)
                         .frame(height: 26)
                     }
                     .buttonStyle(.plain)
                     .scalarGlassCapsule(
                         interactive: true,
-                        tint: vm.hasCustomPlotRange ? Color.accentColor.opacity(0.18) : nil
+                        tint: vm.hasCustomPlotRange ? ScalarBrand.accent.opacity(0.18) : nil
                     )
                     .help("Configure Plot Range")
                     .popover(isPresented: $showRangePopover, arrowEdge: .top) {
@@ -1539,7 +1540,7 @@ struct ComprehensiveModeView: View {
                         }
                         .font(.system(size: 11.5, weight: .medium))
                         .buttonStyle(.plain)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(ScalarBrand.accentText)
                     }
                 }
                 .padding(.horizontal, 24)
@@ -1639,11 +1640,11 @@ struct ComprehensiveModeView: View {
         } label: {
             Text(title)
                 .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? Color.white : glassSecondaryInk)
+                .foregroundStyle(isSelected ? ScalarBrand.onInk : glassSecondaryInk)
                 .padding(.horizontal, 12)
                 .frame(height: 24)
                 .background(
-                    ScalarAccentGloss(shape: Capsule(), lift: 0.6)
+                    ScalarInkGloss(shape: Capsule(), lift: 0.6)
                         .opacity(isSelected ? 1 : 0)
                 )
         }
@@ -1759,7 +1760,7 @@ struct ComprehensiveModeView: View {
                         if entry.isPinned {
                             Image(systemName: "pin.fill")
                                 .font(.system(size: 9))
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(ScalarBrand.accentText)
                         }
                         Text(entry.input)
                             .font(.system(size: 12, weight: .medium, design: .monospaced))
@@ -1784,7 +1785,7 @@ struct ComprehensiveModeView: View {
             } label: {
                 Image(systemName: entry.isPinned ? "pin.slash" : "pin")
                     .font(.system(size: 10.5))
-                    .foregroundStyle(entry.isPinned ? .orange : .secondary)
+                    .foregroundStyle(entry.isPinned ? ScalarBrand.accentText : Color.secondary)
                     .frame(width: 22, height: 22)
             }
             .buttonStyle(ScalarHoverButtonStyle(cornerRadius: 6))
@@ -1799,7 +1800,7 @@ struct ComprehensiveModeView: View {
                 .fill(
                     isHovered
                         ? Color.primary.opacity(0.06)
-                        : (entry.isPinned ? Color.orange.opacity(colorScheme == .dark ? 0.06 : 0.045) : Color.clear)
+                        : (entry.isPinned ? ScalarBrand.accent.opacity(colorScheme == .dark ? 0.06 : 0.045) : Color.clear)
                 )
         )
         .onHover { hovering in
