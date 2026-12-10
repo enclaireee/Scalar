@@ -12,6 +12,7 @@ fi
 python3 - "$BIN" <<'PY'
 import json
 import math
+import os
 import subprocess
 import sys
 import time
@@ -212,7 +213,8 @@ check(f"memory footprint < 30 MB ({rss_mb:.2f} MB)", rss_mb < 30.0, f"RSS={rss_m
 
 median_ms = sorted(latencies)[len(latencies) // 2]
 p95_ms = sorted(latencies)[int(len(latencies) * 0.95)]
-check(f"typical latency < 5 ms (median={median_ms:.2f} ms, p95={p95_ms:.2f} ms)", median_ms < 5.0, f"median={median_ms:.2f} ms")
+max_median_ms = float(os.environ.get("SCALAR_MAX_MEDIAN_MS", "15.0" if os.environ.get("CI") else "5.0"))
+check(f"typical latency < {max_median_ms:g} ms (median={median_ms:.2f} ms, p95={p95_ms:.2f} ms)", median_ms < max_median_ms, f"median={median_ms:.2f} ms")
 
 proc.stdin.close()
 proc.wait(timeout=5)

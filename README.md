@@ -164,7 +164,7 @@ Scalar understands natural mathematical and engineering notation out of the box.
 <a id="installation--updates"></a>
 ## Installation & Updates
 
-1. **Download** the latest macOS disk image (`Scalar-*-arm64.dmg`) from [**GitHub Releases**](https://github.com/taufanzamzami/Scalar/releases/latest).
+1. **Download** the latest macOS disk image (`Scalar-*-arm64.dmg`) from [**GitHub Releases**](https://github.com/enclaireee/Scalar/releases/latest).
 2. **Drag** **Scalar.app** into your **Applications** folder.
 3. **Launch** Scalar and press **`⌥ Space`** to start calculating from anywhere.
 
@@ -208,7 +208,7 @@ EngineeringCalc/
 - **Homebrew** dependencies:
 
 ```bash
-brew install gmp mpfr eigen yyjson xcodegen
+brew install gmp mpfr eigen xcodegen
 ```
 
 *(Optional)* For extended CAS integration and simplification via Giac:
@@ -252,7 +252,7 @@ Scalar includes a zero-dependency native auto-updater (`ScalarCore/Updater/Updat
 
 - **Default Feed**: Configured via `ScalarSettings.shared.updateFeedURL` (or `ScalarUpdateFeedURL` in `Info.plist`), defaulting to:
   ```text
-  https://api.github.com/repos/taufanzamzami/Scalar/releases/latest
+  https://api.github.com/repos/enclaireee/Scalar/releases/latest
   ```
 - **Supported Formats**:
   1. **GitHub Releases API JSON** — Parses `tag_name`, `name`, `body`, and `published_at`, selects the `Scalar-*-arm64.zip` asset, and verifies SHA-256 from release notes or a `.sha256` sidecar asset.
@@ -262,7 +262,7 @@ Scalar includes a zero-dependency native auto-updater (`ScalarCore/Updater/Updat
        "version": "1.1.0",
        "title": "Scalar 1.1.0",
        "releaseNotes": "Release notes...",
-       "downloadURL": "https://github.com/taufanzamzami/Scalar/releases/download/v1.1.0/Scalar-1.1.0-arm64.zip",
+       "downloadURL": "https://github.com/enclaireee/Scalar/releases/download/v1.1.0/Scalar-1.1.0-arm64.zip",
        "sha256": "<64-char-hex-sha256>",
        "publishedAt": "2026-12-10T12:00:00Z"
      }

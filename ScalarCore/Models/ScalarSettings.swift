@@ -84,7 +84,7 @@ public final class ScalarSettings {
 
     public static let defaultHotkeyKeyCode: UInt32 = 49       // kVK_Space
     public static let defaultHotkeyModifiers: UInt32 = 2048   // Carbon optionKey (0x0800) = ⌥Space
-    public static let defaultUpdateFeedURL = "https://api.github.com/repos/taufanzamzami/Scalar/releases/latest"
+    public static let defaultUpdateFeedURL = "https://api.github.com/repos/enclaireee/Scalar/releases/latest"
 
     public var globalHotkeyKeyCode: UInt32 {
         didSet { defaults.set(Int(globalHotkeyKeyCode), forKey: Keys.globalHotkeyKeyCode) }

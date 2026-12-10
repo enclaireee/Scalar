@@ -11,8 +11,9 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 CHECK_ONLY=0
 NO_PACKAGE=0
+ALLOW_OLDER_SDK=0
 VERSION="${SCALAR_VERSION:-}"
-FEED_BASE_URL="${SCALAR_FEED_BASE_URL:-https://github.com/taufanzamzami/Scalar/releases/download}"
+FEED_BASE_URL="${SCALAR_FEED_BASE_URL:-https://github.com/enclaireee/Scalar/releases/download}"
 ARCH="${SCALAR_ARCH:-arm64}"
 DERIVED_DATA="${REPO_ROOT}/build/DerivedData"
 DIST_DIR="${REPO_ROOT}/dist"
@@ -24,6 +25,7 @@ Usage: scripts/build-release.sh [OPTIONS]
 Options:
   --check-only            Validate toolchain, dependencies, and configuration without building
   --no-package            Build and verify Release Scalar.app without creating .zip/.dmg/appcast
+  --allow-older-sdk       Allow building with macOS <26 SDK (uses macOS 14-15 material fallback)
   --version <semver>      Override marketing version (defaults to MARKETING_VERSION in project.yml)
   --feed-base-url <url>   Base download URL prefix for dist/appcast.json
   --arch <arch>           Target architecture label for release artifacts (default: arm64)
@@ -43,6 +45,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --no-package)
             NO_PACKAGE=1
+            shift
+            ;;
+        --allow-older-sdk)
+            ALLOW_OLDER_SDK=1
             shift
             ;;
         --version)
@@ -120,15 +126,28 @@ echo "    USE_GIAC:         ${EFFECTIVE_USE_GIAC}"
 
 # 1. Prerequisite checks
 log "Checking required tools and C++ dependencies..."
-for tool in clang++ make xcodegen xcodebuild ditto shasum otool hdiutil python3; do
+for tool in clang clang++ make xcodegen xcodebuild xcrun ditto shasum otool lipo hdiutil python3; do
     require_cmd "$tool"
 done
 
-for dep in gmp mpfr eigen yyjson; do
+for dep in gmp mpfr eigen; do
     if [[ ! -d "${HOMEBREW_PREFIX}/opt/${dep}" ]]; then
-        fail "Missing Homebrew dependency '${dep}' at ${HOMEBREW_PREFIX}/opt/${dep}. Install with: brew install gmp mpfr eigen yyjson xcodegen"
+        fail "Missing Homebrew dependency '${dep}' at ${HOMEBREW_PREFIX}/opt/${dep}. Install with: brew install gmp mpfr eigen xcodegen"
     fi
 done
+
+# Liquid Glass APIs (NSGlassEffectView, GlassEffectContainer, Glass) require the macOS 26+ SDK.
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || echo 0)"
+SDK_MAJOR="${SDK_VERSION%%.*}"
+if [[ "${SDK_MAJOR}" -lt 26 ]]; then
+    if [[ "${ALLOW_OLDER_SDK}" -eq 1 ]]; then
+        echo "    [WARN] macOS SDK ${SDK_VERSION} < 26; building with macOS 14-15 vibrancy fallback (--allow-older-sdk)."
+    else
+        fail "macOS SDK ${SDK_VERSION} is too old; Xcode 26+ (macOS 26 SDK) is required for Liquid Glass. Active Xcode: $(xcode-select -p) (pass --allow-older-sdk for local fallback builds)"
+    fi
+else
+    echo "    [OK] macOS SDK ${SDK_VERSION} ($(xcodebuild -version | head -1))"
+fi
 
 [[ -f "${REPO_ROOT}/project.yml" ]] || fail "project.yml not found at ${REPO_ROOT}/project.yml"
 [[ -f "${REPO_ROOT}/Engine/Makefile" ]] || fail "Engine/Makefile not found at ${REPO_ROOT}/Engine/Makefile"
@@ -138,12 +157,25 @@ if [[ "$CHECK_ONLY" -eq 1 ]]; then
     exit 0
 fi
 
-# 2. Build Engine/scalar-engine
-log "Building C++17 math engine (Engine/scalar-engine, USE_GIAC=${EFFECTIVE_USE_GIAC})..."
+# 2. Build Engine/scalar-engine (clean rebuild prevents stale USE_GIAC/ARCH binaries)
+case "${ARCH}" in
+    arm64)
+        ENGINE_ARCH_FLAGS="-arch arm64 -mcpu=apple-m1 -mmacosx-version-min=14.0"
+        ;;
+    x86_64)
+        ENGINE_ARCH_FLAGS="-arch x86_64 -mmacosx-version-min=14.0"
+        ;;
+    *)
+        fail "Unsupported architecture '${ARCH}' (expected arm64 or x86_64)."
+        ;;
+esac
+
+log "Building C++17 math engine (Engine/scalar-engine, USE_GIAC=${EFFECTIVE_USE_GIAC}, ARCH=${ARCH})..."
 make -C "${REPO_ROOT}/Engine" \
     HOMEBREW_PREFIX="${HOMEBREW_PREFIX}" \
     USE_GIAC="${EFFECTIVE_USE_GIAC}" \
-    all
+    ARCH_FLAGS="${ENGINE_ARCH_FLAGS}" \
+    clean all
 
 [[ -x "${REPO_ROOT}/Engine/scalar-engine" ]] || fail "Engine/scalar-engine was not produced."
 
@@ -156,14 +188,25 @@ log "Generating Scalar.xcodeproj with XcodeGen..."
 
 # 4. Build Release Scalar.app
 log "Building Release Scalar.app (version ${VERSION})..."
-xcodebuild \
+mkdir -p "${REPO_ROOT}/build"
+XCODEBUILD_LOG="${REPO_ROOT}/build/xcodebuild-release.log"
+if ! xcodebuild \
     -project "${REPO_ROOT}/Scalar.xcodeproj" \
     -scheme Scalar \
     -configuration Release \
     -derivedDataPath "${DERIVED_DATA}" \
+    -destination "generic/platform=macOS" \
+    ARCHS="${ARCH}" \
+    ONLY_ACTIVE_ARCH=NO \
     MARKETING_VERSION="${VERSION}" \
-    build \
-    | awk '/error:|warning:|BUILD SUCCEEDED|BUILD FAILED/ { print } END { }'
+    build >"${XCODEBUILD_LOG}" 2>&1; then
+    echo "---- xcodebuild failure details (${XCODEBUILD_LOG}) ----" >&2
+    grep -E 'error:|fatal error:|Undefined symbols|BUILD FAILED' "${XCODEBUILD_LOG}" >&2 || true
+    echo "---- last 40 lines of xcodebuild log ----" >&2
+    tail -n 40 "${XCODEBUILD_LOG}" >&2
+    fail "xcodebuild Release build failed."
+fi
+awk '/warning:|BUILD SUCCEEDED/' "${XCODEBUILD_LOG}" || true
 
 APP_PATH="${DERIVED_DATA}/Build/Products/Release/Scalar.app"
 [[ -d "${APP_PATH}" ]] || fail "Release Scalar.app not found at ${APP_PATH}"
@@ -186,6 +229,26 @@ if echo "${LINKED_LIBS}" | grep -Eqi 'WebKit|JavaScriptCore'; then
 fi
 echo "    [OK] Main executable present (${MAIN_BIN})"
 echo "    [OK] scalar-engine bundled (${BUNDLED_ENGINE})"
+
+# The engine must not depend on Homebrew dylibs, otherwise it crashes on users' Macs.
+ENGINE_LIBS="$(otool -L "${BUNDLED_ENGINE}" | tail -n +2)"
+if echo "${ENGINE_LIBS}" | grep -Eq '/opt/homebrew|/usr/local|@rpath'; then
+    echo "${ENGINE_LIBS}" >&2
+    fail "scalar-engine links against non-system libraries (would crash for end users)."
+fi
+echo "    [OK] scalar-engine has only system library dependencies"
+
+for bin in "${MAIN_BIN}" "${BUNDLED_ENGINE}"; do
+    if ! lipo -archs "${bin}" | tr ' ' '\n' | grep -qx "${ARCH}"; then
+        fail "$(basename "${bin}") is not built for ${ARCH} (has: $(lipo -archs "${bin}"))"
+    fi
+    BIN_MINOS="$(otool -l "${bin}" | awk '/minos/ { print $2; exit }')"
+    BIN_MINOS_MAJOR="${BIN_MINOS%%.*}"
+    if [[ -z "${BIN_MINOS_MAJOR}" || "${BIN_MINOS_MAJOR}" -gt 14 ]]; then
+        fail "$(basename "${bin}") deployment target is macOS ${BIN_MINOS:-unknown} (expected <= 14.0)"
+    fi
+done
+echo "    [OK] Binaries contain ${ARCH} slice and target macOS <= 14.0"
 echo "    [OK] Zero WebKit / JavaScriptCore linkage"
 
 PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${INFO_PLIST}" 2>/dev/null || echo "")"

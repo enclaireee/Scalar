@@ -122,6 +122,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         // IMPORTANT: `hosting.view` MUST be mounted inside `glassView.contentView` (never as a sibling!)
         // because `NSGlassEffectView` elevates its glass lens above sibling views and only guarantees
         // correct z-order & vibrant foreground legibility for `contentView`.
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             let glassView = NSGlassEffectView(frame: container.bounds)
             glassView.style = .regular
@@ -131,20 +132,11 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             glassView.contentView = quickContent
             self.quickSurfaceView = glassView
         } else {
-            let visualEffect = NSVisualEffectView(frame: container.bounds)
-            visualEffect.material = .hudWindow
-            visualEffect.blendingMode = .behindWindow
-            visualEffect.state = .active
-            visualEffect.isEmphasized = true
-            visualEffect.wantsLayer = true
-            visualEffect.layer?.cornerRadius = Self.panelCornerRadius
-            visualEffect.layer?.cornerCurve = .continuous
-            visualEffect.layer?.masksToBounds = true
-            visualEffect.autoresizingMask = [.width, .height]
-            quickContent.frame = visualEffect.bounds
-            visualEffect.addSubview(quickContent)
-            self.quickSurfaceView = visualEffect
+            self.quickSurfaceView = Self.makeLegacyQuickSurfaceView(frame: container.bounds, content: quickContent)
         }
+        #else
+        self.quickSurfaceView = Self.makeLegacyQuickSurfaceView(frame: container.bounds, content: quickContent)
+        #endif
 
         // Expanded Mode surface: calm, low-distraction native window backdrop (disabled/hidden in Quick Mode).
         let workbenchEffect = NSVisualEffectView(frame: container.bounds)
@@ -201,14 +193,32 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    private static func makeLegacyQuickSurfaceView(frame: NSRect, content: NSView) -> NSVisualEffectView {
+        let visualEffect = NSVisualEffectView(frame: frame)
+        visualEffect.material = .hudWindow
+        visualEffect.blendingMode = .behindWindow
+        visualEffect.state = .active
+        visualEffect.isEmphasized = true
+        visualEffect.wantsLayer = true
+        visualEffect.layer?.cornerRadius = Self.panelCornerRadius
+        visualEffect.layer?.cornerCurve = .continuous
+        visualEffect.layer?.masksToBounds = true
+        visualEffect.autoresizingMask = [.width, .height]
+        content.frame = visualEffect.bounds
+        visualEffect.addSubview(content)
+        return visualEffect
+    }
+
     func updateGlassStyle(intensity: Double) {
         currentGlassIntensity = intensity
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *), let glassView = quickSurfaceView as? NSGlassEffectView {
             // Always use `.regular` (NEVER `.clear`) so Apple's frosted blur + specular glass
             // optics keep Quick Mode text effortlessly legible over any bright or busy surface.
             glassView.style = .regular
             glassView.tintColor = Self.adaptiveGlassTint(intensity: intensity)
         }
+        #endif
     }
 
     func refreshAppearance() {

@@ -35,6 +35,7 @@ struct ScalarGlassContainer<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             GlassEffectContainer(spacing: spacing) {
                 content()
@@ -42,6 +43,9 @@ struct ScalarGlassContainer<Content: View>: View {
         } else {
             content()
         }
+        #else
+        content()
+        #endif
     }
 }
 
@@ -56,6 +60,7 @@ extension View {
         clear: Bool = false,
         tint: Color? = nil
     ) -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             let base: Glass = clear ? .clear : .regular
             let configured: Glass = interactive ? base.interactive() : base
@@ -67,14 +72,22 @@ extension View {
                 self.glassEffect(configured, in: shape)
             }
         } else {
-            self
-                .background(.ultraThinMaterial, in: shape)
-                .overlay(
-                    shape
-                        .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
-                        .allowsHitTesting(false)
-                )
+            self.scalarLegacyGlass(in: shape)
         }
+        #else
+        self.scalarLegacyGlass(in: shape)
+        #endif
+    }
+
+    @ViewBuilder
+    private func scalarLegacyGlass<S: InsettableShape>(in shape: S) -> some View {
+        self
+            .background(.ultraThinMaterial, in: shape)
+            .overlay(
+                shape
+                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            )
     }
 
     /// Applies interactive Liquid Glass capsule styling for pills, toggles, and tab items.
@@ -92,6 +105,7 @@ extension View {
     /// Applies `.buttonStyle(.glass)` on macOS 26+ with a quiet hover style fallback.
     @ViewBuilder
     func scalarGlassButtonStyle(prominent: Bool = false) -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             if prominent {
                 self.buttonStyle(.glassProminent)
@@ -101,6 +115,9 @@ extension View {
         } else {
             self.buttonStyle(ScalarHoverButtonStyle(cornerRadius: 12, isActive: prominent, accentTint: prominent))
         }
+        #else
+        self.buttonStyle(ScalarHoverButtonStyle(cornerRadius: 12, isActive: prominent, accentTint: prominent))
+        #endif
     }
 }
 

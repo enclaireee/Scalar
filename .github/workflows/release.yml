@@ -28,8 +28,10 @@ jobs:
         with:
           xcode-version: latest-stable
 
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Show Xcode & SDK version
+        run: |
+          xcodebuild -version
+          echo "macOS SDK: $(xcrun --sdk macosx --show-sdk-version)"
 
       - name: Determine release version
         id: version
@@ -45,7 +47,7 @@ jobs:
 
       - name: Install Homebrew dependencies
         run: |
-          brew install gmp mpfr eigen yyjson xcodegen
+          brew install gmp mpfr eigen xcodegen
 
       - name: Run C++ engine & Swift test suites
         run: |

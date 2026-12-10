@@ -35,6 +35,6 @@
 	<key>NSSupportsSuddenTermination</key>
 	<false/>
 	<key>ScalarUpdateFeedURL</key>
-	<string>https://api.github.com/repos/taufanzamzami/Scalar/releases/latest</string>
+	<string>https://api.github.com/repos/enclaireee/Scalar/releases/latest</string>
 </dict>
 </plist>

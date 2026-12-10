@@ -86,19 +86,19 @@ struct UpdateManagerTests {
           "assets": [
             {
               "name": "Scalar-1.3.0-arm64.dmg",
-              "browser_download_url": "https://github.com/taufanzamzami/Scalar/releases/download/v1.3.0/Scalar-1.3.0-arm64.dmg"
+              "browser_download_url": "https://github.com/enclaireee/Scalar/releases/download/v1.3.0/Scalar-1.3.0-arm64.dmg"
             },
             {
               "name": "source-docs.zip",
-              "browser_download_url": "https://github.com/taufanzamzami/Scalar/releases/download/v1.3.0/source-docs.zip"
+              "browser_download_url": "https://github.com/enclaireee/Scalar/releases/download/v1.3.0/source-docs.zip"
             },
             {
               "name": "Scalar-1.3.0-arm64.zip",
-              "browser_download_url": "https://github.com/taufanzamzami/Scalar/releases/download/v1.3.0/Scalar-1.3.0-arm64.zip"
+              "browser_download_url": "https://github.com/enclaireee/Scalar/releases/download/v1.3.0/Scalar-1.3.0-arm64.zip"
             },
             {
               "name": "Scalar-1.3.0-arm64.zip.sha256",
-              "browser_download_url": "https://github.com/taufanzamzami/Scalar/releases/download/v1.3.0/Scalar-1.3.0-arm64.zip.sha256"
+              "browser_download_url": "https://github.com/enclaireee/Scalar/releases/download/v1.3.0/Scalar-1.3.0-arm64.zip.sha256"
             }
           ]
         }
@@ -123,7 +123,7 @@ struct UpdateManagerTests {
           "assets": [
             {
               "name": "Scalar-1.3.0-arm64.dmg",
-              "browser_download_url": "https://github.com/taufanzamzami/Scalar/releases/download/v1.3.0/Scalar-1.3.0-arm64.dmg"
+              "browser_download_url": "https://github.com/enclaireee/Scalar/releases/download/v1.3.0/Scalar-1.3.0-arm64.dmg"
             }
           ]
         }
