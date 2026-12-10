@@ -57,6 +57,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // While the welcome tour is open, the Dock icon or opening Scalar again leads back to it.
+        if let onboardingController {
+            onboardingController.present()
+            return false
+        }
         if !flag {
             if let existing = frontmostWorkbenchController() {
                 existing.showAndFocus()

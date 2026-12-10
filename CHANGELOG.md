@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The welcome tour no longer opens hidden behind other windows on first launch, for example when Scalar was started from System Settings with **Open Anyway**. Clicking Scalar in the Dock while the tour is open now brings the tour forward instead of opening a Workbench window.
+
 ## [1.1.0] - 2026-12-10
 
 ### Added
