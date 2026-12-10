@@ -48,13 +48,30 @@ final class WindowDragNSView: NSView {
     }
 }
 
+/// Base class for Scalar's windows. Text fields take the brand's molten caret and orange
+/// selection (`NSTextView.applyScalarTextColors`) instead of the System Settings accent.
+class ScalarWindow: NSWindow {
+    override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
+        let editor = super.fieldEditor(createFlag, for: object)
+        if let textView = editor as? NSTextView {
+            textView.applyScalarTextColors()
+            // The text field configures its editor after asking for it; colour it again once
+            // that's done so the field's own setup can't put the system accent back.
+            DispatchQueue.main.async {
+                textView.applyScalarTextColors()
+            }
+        }
+        return editor
+    }
+}
+
 /// Standard macOS `NSWindow` subclass for Scalar Workbench windows.
 /// Uses `.fullSizeContentView` + unified transparent titlebar so SwiftUI's Liquid Glass toolbar
 /// islands sit seamlessly alongside vertically centered macOS traffic lights.
 /// Keeps `isMovableByWindowBackground = false` so text selection, parameter scrubbers, and plot
 /// pan/zoom gestures never accidentally drag the window, while unhandled clicks/drags in the top
 /// 52pt toolbar strip perform native window dragging and titlebar double-click actions.
-final class WorkbenchWindow: NSWindow {
+final class WorkbenchWindow: ScalarWindow {
     /// Height of the top unified toolbar strip whose empty space acts as a native draggable titlebar.
     private static let toolbarDragHeight: CGFloat = 52
 

@@ -50,6 +50,7 @@ struct SettingsView: View {
     @State private var referenceQuery: String = ""
     @State private var copiedRefID: String? = nil
     @State private var hoveredRefID: String? = nil
+    @FocusState private var feedURLFocused: Bool
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -74,7 +75,7 @@ struct SettingsView: View {
             detailCanvas.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 620, minHeight: 440)
-        .scalarInk()
+        .scalarWindowRoot()
         .ignoresSafeArea(.container, edges: .top)
     }
 
@@ -97,7 +98,7 @@ struct SettingsView: View {
             Spacer(minLength: 0)
 
             HStack(spacing: 8) {
-                ScalarAppIcon(size: 18)
+                ScalarBrandIcon(size: 18)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Scalar")
                         .font(.system(size: 11.5, weight: .semibold))
@@ -138,9 +139,10 @@ struct SettingsView: View {
             .padding(.horizontal, 10)
             .frame(height: 30)
             .background(
+                // Selected: a wash of the molten tile's light across the row.
                 RoundedRectangle(cornerRadius: 7, style: .continuous).fill(
                     isSelected
-                        ? Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07)
+                        ? ScalarBrand.accentWash
                         : (isHovered ? Color.primary.opacity(0.04) : .clear)
                 )
             )
@@ -405,7 +407,7 @@ struct SettingsView: View {
                     HStack(spacing: 10) {
                         HStack(spacing: 6) {
                             Circle()
-                                .fill(isRunning ? Color.green : Color.secondary.opacity(0.5))
+                                .fill(isRunning ? ScalarBrand.accent : Color.secondary.opacity(0.5))
                                 .frame(width: 7, height: 7)
                             Text(vm.engineStatusText)
                                 .font(.system(size: 12.5))
@@ -530,7 +532,7 @@ struct SettingsView: View {
                     .lineLimit(1)
                 Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
                     .font(.system(size: 10.5, weight: isCopied ? .semibold : .regular))
-                    .foregroundStyle(isCopied ? Color.green : Color.secondary.opacity(0.65))
+                    .foregroundStyle(isCopied ? ScalarBrand.accentText : Color.secondary.opacity(0.65))
                     .frame(width: 14)
                     .opacity(isCopied || isHovered ? 1.0 : 0.0)
             }
@@ -588,8 +590,9 @@ struct SettingsView: View {
             SettingsGroup(title: "Feed") {
                 HStack(spacing: 8) {
                     TextField("GitHub Releases or appcast.json URL", text: $settings.updateFeedURL)
-                        .textFieldStyle(.roundedBorder)
                         .font(.system(size: 11.5, design: .monospaced))
+                        .focused($feedURLFocused)
+                        .scalarInputField(isFocused: feedURLFocused)
                     Button("Reset") { settings.updateFeedURL = ScalarSettings.defaultUpdateFeedURL }
                         .controlSize(.small)
                 }

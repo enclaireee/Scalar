@@ -180,7 +180,7 @@ struct ScalarHoverButtonStyle: ButtonStyle {
     }
 }
 
-/// Tactile copy icon button with crisp animated green checkmark confirmation.
+/// Tactile copy icon button that confirms with a checkmark in the accent text colour.
 struct CopyFeedbackButton: View {
     var helpText: String = "Copy"
     var iconSize: CGFloat = 12
@@ -205,7 +205,7 @@ struct CopyFeedbackButton: View {
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 .font(.system(size: iconSize, weight: copied ? .semibold : .regular))
-                .foregroundStyle(copied ? Color.green : Color.secondary)
+                .foregroundStyle(copied ? ScalarBrand.accentText : Color.secondary)
                 .frame(width: buttonSize, height: buttonSize)
                 .contentTransition(.symbolEffect(.replace))
         }

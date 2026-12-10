@@ -49,7 +49,7 @@ struct QuickModeView: View {
     }
 
     private var pillInk: Color {
-        ScalarBrand.ink
+        colorScheme == .dark ? Color.white.opacity(0.90) : Color.black.opacity(0.84)
     }
 
     private var pillSecondaryInk: Color {
@@ -127,8 +127,8 @@ struct QuickModeView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // Neutral light falling from above the ƒ mark onto the glass.
-        .background(ScalarAmbientLight(source: UnitPoint(x: 0.03, y: 0), intensity: 0.6))
+        // The warm light the molten ƒ throws into the glass, from where it sits.
+        .background(ScalarCastLight(source: UnitPoint(x: 0.03, y: 0)))
         .clipped()
         .animation(revealAnimation, value: hasInput)
         .animation(revealAnimation, value: vm.showInlineMiniPlot)
@@ -158,7 +158,7 @@ struct QuickModeView: View {
     private var inputBar: some View {
         HStack(alignment: .center, spacing: 12) {
             ScalarMoltenMark(size: 20, weight: 1.1)
-                .opacity(hasInput ? 1 : 0.6)
+                .opacity(hasInput ? 1 : 0.7)
                 .frame(width: 24, height: 24, alignment: .center)
                 .animation(.easeOut(duration: 0.16), value: hasInput)
 
@@ -419,7 +419,7 @@ struct QuickModeView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 11.5))
-                            .foregroundStyle(.green)
+                            .foregroundStyle(ScalarBrand.accentText)
                         Text(toast)
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(.primary.opacity(0.9))
@@ -441,17 +441,18 @@ struct QuickModeView: View {
                                     HStack(spacing: 5) {
                                         Image(systemName: isBode ? "waveform.path.ecg" : "chart.xyaxis.line")
                                             .font(.system(size: 11, weight: .medium))
+                                            .foregroundStyle(ScalarBrand.accentText)
                                         Text(vm.showInlineMiniPlot ? "Hide Plot" : (isBode ? "Bode" : "Plot"))
                                             .font(.system(size: 11.5, weight: .medium))
+                                            .foregroundStyle(vm.showInlineMiniPlot ? ScalarBrand.accentText : pillInk)
                                     }
-                                    .foregroundStyle(vm.showInlineMiniPlot ? ScalarBrand.accentText : pillInk)
                                     .padding(.horizontal, 12)
                                     .frame(height: Self.stripControlHeight)
                                 }
                                 .buttonStyle(.plain)
                                 .scalarGlassCapsule(
                                     interactive: true,
-                                    tint: vm.showInlineMiniPlot ? ScalarBrand.accent.opacity(0.16) : nil
+                                    tint: vm.showInlineMiniPlot ? ScalarBrand.accentWash : nil
                                 )
 
                             case .quickAction(let action, let idx):
@@ -465,7 +466,7 @@ struct QuickModeView: View {
                                     HStack(spacing: 5) {
                                         Image(systemName: action.systemImage)
                                             .font(.system(size: 11, weight: .regular))
-                                            .foregroundStyle(pillSecondaryInk)
+                                            .foregroundStyle(ScalarBrand.accentText)
                                         Text(action.title)
                                             .font(.system(size: 11.5, weight: .medium))
                                             .foregroundStyle(pillInk)

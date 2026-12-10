@@ -14,6 +14,8 @@ struct ComprehensiveModeView: View {
 
     @FocusState private var focusedLineID: UUID?
     @FocusState private var focusedTabID: UUID?
+    @FocusState private var rangeMinFocused: Bool
+    @FocusState private var rangeMaxFocused: Bool
 
     @State private var historyQuery: String = ""
     @State private var editingTabID: UUID? = nil
@@ -182,7 +184,7 @@ struct ComprehensiveModeView: View {
                 commitTabRename(sheetID: wasEditing)
             }
         }
-        .scalarInk()
+        .scalarWindowRoot()
     }
 
     // MARK: - Unified 52pt Native Window Toolbar
@@ -810,8 +812,9 @@ struct ComprehensiveModeView: View {
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(
+                    // The active line glows like the website's: a wash of orange light.
                     isSelected
-                        ? ScalarBrand.accent.opacity(colorScheme == .dark ? 0.11 : 0.075)
+                        ? ScalarBrand.accentWash
                         : (isHovered ? Color.primary.opacity(0.04) : Color.clear)
                 )
         )
@@ -1588,8 +1591,9 @@ struct ComprehensiveModeView: View {
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(.tertiary)
                     TextField(isBode ? "1" : "-10", text: $rangeMinText)
-                        .textFieldStyle(.roundedBorder)
                         .font(.system(size: 12, design: .monospaced))
+                        .focused($rangeMinFocused)
+                        .scalarInputField(isFocused: rangeMinFocused)
                         .frame(width: 94)
                 }
 
@@ -1598,8 +1602,9 @@ struct ComprehensiveModeView: View {
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(.tertiary)
                     TextField(isBode ? "1e6" : "10", text: $rangeMaxText)
-                        .textFieldStyle(.roundedBorder)
                         .font(.system(size: 12, design: .monospaced))
+                        .focused($rangeMaxFocused)
+                        .scalarInputField(isFocused: rangeMaxFocused)
                         .frame(width: 94)
                 }
             }
@@ -1640,11 +1645,11 @@ struct ComprehensiveModeView: View {
         } label: {
             Text(title)
                 .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? ScalarBrand.onInk : glassSecondaryInk)
+                .foregroundStyle(isSelected ? ScalarBrand.accentText : glassSecondaryInk)
                 .padding(.horizontal, 12)
                 .frame(height: 24)
                 .background(
-                    ScalarInkGloss(shape: Capsule(), lift: 0.6)
+                    ScalarAccentWash(shape: Capsule())
                         .opacity(isSelected ? 1 : 0)
                 )
         }
@@ -1831,7 +1836,7 @@ struct ComprehensiveModeView: View {
         HStack(spacing: 6) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 12))
-                .foregroundStyle(.green)
+                .foregroundStyle(ScalarBrand.accentText)
             Text(text)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.primary.opacity(0.92))

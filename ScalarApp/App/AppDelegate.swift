@@ -520,7 +520,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let hosting = NSHostingController(rootView: aboutView)
-        let window = NSWindow(contentViewController: hosting)
+        let window = ScalarWindow(contentViewController: hosting)
         window.title = "About Scalar"
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
@@ -542,7 +542,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             )
             let hosting = NSHostingController(rootView: updateView)
-            let window = NSWindow(contentViewController: hosting)
+            let window = ScalarWindow(contentViewController: hosting)
             window.title = "Software Update"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false

@@ -49,7 +49,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
         hosting.view.autoresizingMask = [.width, .height]
         self.hostingController = hosting
 
-        let window = NSWindow(
+        let window = ScalarWindow(
             contentRect: NSRect(origin: .zero, size: OnboardingView.size),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,

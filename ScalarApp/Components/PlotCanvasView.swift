@@ -870,7 +870,7 @@ struct PlotCanvasView: View {
                     } label: {
                         Image(systemName: copiedPNG ? "checkmark" : "photo")
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(copiedPNG ? Color.green : glassInk)
+                            .foregroundStyle(copiedPNG ? ScalarBrand.accentText : glassInk)
                             .frame(width: 26, height: 24)
                             .contentTransition(.symbolEffect(.replace))
                     }
@@ -1048,8 +1048,9 @@ struct PlotCanvasView: View {
         if fillArea && currentSegment.count >= 2 { areaSegments.append(currentSegment) }
 
         if fillArea {
+            // Orange light pooled under the curve, as on the website (22% fading to nothing).
             let areaGradient = Gradient(colors: [
-                color.opacity(colorScheme == .dark ? 0.18 : 0.13),
+                color.opacity(0.22),
                 color.opacity(0.0)
             ])
             for seg in areaSegments {
@@ -1171,7 +1172,7 @@ struct PlotCanvasView: View {
                     mapY: mapY,
                     color: ScalarBrand.accent,
                     shading: ScalarBrand.moltenShading(across: plotRect),
-                    lineWidth: 2.0,
+                    lineWidth: compact ? 2.25 : 2.5,
                     fillArea: true
                 )
 
@@ -1205,11 +1206,11 @@ struct PlotCanvasView: View {
                     context.stroke(vLine, with: .color(Color.primary.opacity(0.22)), style: StrokeStyle(lineWidth: 0.75, dash: [3, 3]))
 
                     if plotRect.contains(CGPoint(x: sx, y: sy)) {
-                        let halo = Path(ellipseIn: CGRect(x: sx - 7, y: sy - 7, width: 14, height: 14))
+                        let halo = Path(ellipseIn: CGRect(x: sx - 8, y: sy - 8, width: 16, height: 16))
                         context.fill(halo, with: .color(ScalarBrand.accent.opacity(0.18)))
-                        let marker = Path(ellipseIn: CGRect(x: sx - 3.5, y: sy - 3.5, width: 7, height: 7))
-                        context.fill(marker, with: .color(ScalarBrand.accent))
-                        context.stroke(marker, with: .color(.white), lineWidth: 1.5)
+                        let marker = Path(ellipseIn: CGRect(x: sx - 4.5, y: sy - 4.5, width: 9, height: 9))
+                        context.fill(marker, with: .color(ScalarBrand.surface))
+                        context.stroke(marker, with: .color(ScalarBrand.accent), lineWidth: 2.25)
                     }
                 }
             }
@@ -1404,7 +1405,7 @@ struct PlotCanvasView: View {
                         Text(labelText)
                             .font(.system(size: 9, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(ScalarBrand.accentText)
+                            .foregroundStyle(ScalarBrand.onInk)
                     )
                     let textSize = resolved.measure(in: CGSize(width: magRect.width, height: 24))
                     let pillW = textSize.width + 10
@@ -1420,9 +1421,7 @@ struct PlotCanvasView: View {
                     }
                     let pillRect = CGRect(x: pillX, y: labelY - pillH * 0.5, width: pillW, height: pillH)
                     let pillPath = Path(roundedRect: pillRect, cornerRadius: pillH * 0.5)
-                    let pillFill = colorScheme == .dark ? Color(white: 0.10).opacity(0.82) : Color.white.opacity(0.86)
-                    context.fill(pillPath, with: .color(pillFill))
-                    context.stroke(pillPath, with: .color(ScalarBrand.accent.opacity(0.32)), lineWidth: 0.5)
+                    context.fill(pillPath, with: .color(ScalarBrand.ink))
                     context.draw(resolved, at: CGPoint(x: pillRect.midX, y: pillRect.midY), anchor: .center)
                 }
             }
@@ -1468,7 +1467,7 @@ struct PlotCanvasView: View {
                         fillPath.addLine(to: CGPoint(x: pts.last!.x, y: magRect.maxY))
                         fillPath.closeSubpath()
                         let grad = Gradient(colors: [
-                            ScalarBrand.accent.opacity(colorScheme == .dark ? 0.16 : 0.11),
+                            ScalarBrand.accent.opacity(0.22),
                             ScalarBrand.accent.opacity(0.0)
                         ])
                         layer.fill(
@@ -1480,7 +1479,22 @@ struct PlotCanvasView: View {
                             )
                         )
                     }
-                    layer.stroke(path, with: ScalarBrand.moltenShading(across: magRect), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    layer.stroke(path, with: ScalarBrand.moltenShading(across: magRect), style: StrokeStyle(lineWidth: compact ? 2.25 : 2.5, lineCap: .round, lineJoin: .round))
+                }
+            }
+
+            // The cutoff on the curve: a hollow molten ring, as on the website.
+            if let fc = data.cutoffHz, fc > 0, b.count > 0 {
+                let lfc = log10(fc)
+                if lfc >= b.logMin && lfc <= b.logMax,
+                   let idx = (0..<b.count).min(by: { abs(b.logFreqs[$0] - lfc) < abs(b.logFreqs[$1] - lfc) }),
+                   data.magDb[idx].isFinite {
+                    let center = CGPoint(x: mapLogX(lfc), y: mapMagY(data.magDb[idx]))
+                    if magRect.contains(center) {
+                        let ring = Path(ellipseIn: CGRect(x: center.x - 4.5, y: center.y - 4.5, width: 9, height: 9))
+                        context.fill(ring, with: .color(ScalarBrand.surface))
+                        context.stroke(ring, with: .color(ScalarBrand.accent), lineWidth: 2.25)
+                    }
                 }
             }
 
@@ -1538,15 +1552,15 @@ struct PlotCanvasView: View {
                     }
                     let my = mapMagY(data.magDb[idx])
                     if magRect.contains(CGPoint(x: sx, y: my)) {
-                        let dot = Path(ellipseIn: CGRect(x: sx - 3.5, y: my - 3.5, width: 7, height: 7))
-                        context.fill(dot, with: .color(ScalarBrand.accent))
-                        context.stroke(dot, with: .color(.white), lineWidth: 1.4)
+                        let dot = Path(ellipseIn: CGRect(x: sx - 4.5, y: my - 4.5, width: 9, height: 9))
+                        context.fill(dot, with: .color(ScalarBrand.surface))
+                        context.stroke(dot, with: .color(ScalarBrand.accent), lineWidth: 2.25)
                     }
                     let py = mapPhaseY(data.phaseDeg[idx])
                     if phaseRect.contains(CGPoint(x: sx, y: py)) {
                         let dot = Path(ellipseIn: CGRect(x: sx - 3.5, y: py - 3.5, width: 7, height: 7))
                         context.fill(dot, with: .color(ScalarBrand.inkSecondary))
-                        context.stroke(dot, with: .color(.white), lineWidth: 1.4)
+                        context.stroke(dot, with: .color(ScalarBrand.surface), lineWidth: 1.4)
                     }
                 }
             }
@@ -1665,7 +1679,7 @@ struct PlotCanvasView: View {
                 context.stroke(axis, with: .color(Color.primary.opacity(0.28)), lineWidth: 1.1)
             }
 
-            // Poles (× in semantic red) & Zeros (○ in molten orange)
+            // Poles (× in ink) & Zeros (○ in molten orange): the marks, not the hue, tell them apart
             context.drawLayer { layer in
                 layer.clip(to: Path(plotRect))
                 for pole in data.poles {
@@ -1675,7 +1689,7 @@ struct PlotCanvasView: View {
                     cross.addLine(to: CGPoint(x: pt.x + 5, y: pt.y + 5))
                     cross.move(to: CGPoint(x: pt.x + 5, y: pt.y - 5))
                     cross.addLine(to: CGPoint(x: pt.x - 5, y: pt.y + 5))
-                    layer.stroke(cross, with: .color(.red), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
+                    layer.stroke(cross, with: .color(ScalarBrand.ink), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
                 }
                 for zero in data.zeros {
                     let pt = CGPoint(x: mapRe(zero.re), y: mapIm(zero.im))

@@ -73,45 +73,6 @@ struct OnboardingPaper: View {
     }
 }
 
-// MARK: - Icon
-
-/// The app icon for the Welcome step: fades in, then writes the ƒ once, like a pen stroke.
-struct OnboardingAppIcon: View {
-    var size: CGFloat = 92
-
-    @State private var shown = false
-    @State private var stem: CGFloat = 0
-    @State private var bar: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ScalarAppIcon(size: size, stemProgress: stem, barProgress: bar)
-            .shadow(color: .black.opacity(0.10), radius: 1, y: 1)
-            .shadow(color: ScalarBrand.shade.opacity(0.22), radius: size * 0.12, y: size * 0.06)
-            .opacity(shown ? 1 : 0)
-            .scaleEffect(shown ? 1 : 0.97)
-            .onAppear(perform: play)
-    }
-
-    private func play() {
-        guard !reduceMotion else {
-            shown = true
-            stem = 1
-            bar = 1
-            return
-        }
-        withAnimation(.easeOut(duration: 0.35)) {
-            shown = true
-        }
-        withAnimation(.timingCurve(0.55, 0, 0.3, 1, duration: 0.8).delay(0.2)) {
-            stem = 1
-        }
-        withAnimation(.easeOut(duration: 0.26).delay(0.92)) {
-            bar = 1
-        }
-    }
-}
-
 // MARK: - Staggered Reveal
 
 /// Quiet fade-and-settle entrance; lower `order` values appear first.
@@ -328,17 +289,15 @@ struct OnboardingKeycap: View {
     var isPressed: Bool = false
     var isLit: Bool = false
 
-    @Environment(\.colorScheme) private var colorScheme
     private let travel: CGFloat = 4
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        let dark = colorScheme == .dark
 
         ZStack(alignment: .top) {
             // Base: the part of the key you only see below the face.
             shape
-                .fill(dark ? Color.black : Color(nsColor: .scalarHex(0xCDD0D6)))
+                .fill(ScalarBrand.keySide)
                 .frame(height: height)
                 .offset(y: travel)
 
@@ -346,17 +305,15 @@ struct OnboardingKeycap: View {
             shape
                 .fill(
                     LinearGradient(
-                        colors: dark
-                            ? [Color(white: 0.245), Color(white: 0.205)]
-                            : [Color.white, ScalarBrand.canvas],
+                        colors: [ScalarBrand.keyTop, ScalarBrand.keyBottom],
                         startPoint: .top,
                         endPoint: .bottom
                     )
                 )
-                .overlay(shape.fill(ScalarBrand.accent.opacity(isLit ? (dark ? 0.14 : 0.07) : 0)))
+                .overlay(shape.fill(ScalarBrand.accentWash.opacity(isLit ? 1 : 0)))
                 .overlay(
                     shape.strokeBorder(
-                        isLit ? ScalarBrand.accent.opacity(0.75) : (dark ? Color.white.opacity(0.08) : Color.black.opacity(0.10)),
+                        isLit ? ScalarBrand.accent.opacity(0.75) : ScalarBrand.border,
                         lineWidth: isLit ? 1 : 0.5
                     )
                 )
@@ -366,7 +323,7 @@ struct OnboardingKeycap: View {
                         .inset(by: isLit ? 1 : 0.5)
                         .strokeBorder(
                             LinearGradient(
-                                colors: [Color.white.opacity(dark ? 0.12 : 0.9), Color.white.opacity(0)],
+                                colors: [ScalarBrand.glassRim, ScalarBrand.glassRim.opacity(0)],
                                 startPoint: .top,
                                 endPoint: UnitPoint(x: 0.5, y: 0.3)
                             ),
@@ -379,9 +336,7 @@ struct OnboardingKeycap: View {
         }
         .frame(width: spec.width, height: height + travel, alignment: .top)
         .shadow(
-            color: isLit
-                ? ScalarBrand.accent.opacity(dark ? 0.30 : 0.22)
-                : ScalarBrand.shade.opacity(dark ? 0.50 : 0.12),
+            color: isLit ? ScalarBrand.castLight : ScalarBrand.shadowFar,
             radius: isLit ? 10 : 7,
             y: 5
         )
@@ -392,8 +347,7 @@ struct OnboardingKeycap: View {
     }
 
     private var legendColor: Color {
-        if isLit { return ScalarBrand.accentText }
-        return colorScheme == .dark ? Color.white.opacity(0.85) : Color.black.opacity(0.70)
+        isLit ? ScalarBrand.accentText : ScalarBrand.keyLegend
     }
 
     @ViewBuilder
@@ -431,22 +385,44 @@ struct OnboardingKeycap: View {
 /// Compact inline keycap for hints like "⌘ ↩".
 struct MiniKeycap: View {
     let text: String
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+
+        // The website's keycap in miniature: a glass-topped face on a real side.
         Text(text)
             .font(.system(size: 11, weight: .medium, design: .rounded))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(ScalarBrand.keyLegend)
             .padding(.horizontal, 5)
             .frame(minWidth: 21, minHeight: 20)
-            .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(ScalarBrand.surface)
-            )
+            .background {
+                ZStack {
+                    shape
+                        .fill(ScalarBrand.keySide)
+                        .offset(y: 1.5)
+                        .shadow(color: ScalarBrand.shadowFar, radius: 2, y: 1.5)
+                    shape.fill(
+                        LinearGradient(
+                            colors: [ScalarBrand.keyTop, ScalarBrand.keyBottom],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                }
+            }
             .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(ScalarBrand.border, lineWidth: 0.5)
+                ZStack {
+                    shape.strokeBorder(ScalarBrand.border, lineWidth: 0.5)
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [ScalarBrand.glassRim, ScalarBrand.glassRim.opacity(0)],
+                            startPoint: .top,
+                            endPoint: .center
+                        ),
+                        lineWidth: 1
+                    )
+                }
+                .allowsHitTesting(false)
             )
-            .shadow(color: ScalarBrand.shade.opacity(colorScheme == .dark ? 0.70 : 0.16), radius: 0, y: 1)
     }
 }

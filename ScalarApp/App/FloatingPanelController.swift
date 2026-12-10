@@ -33,6 +33,19 @@ final class ScalarPanel: NSPanel {
         animationBehavior = .none
     }
 
+    /// The Quick Bar's input takes the molten caret and orange selection, like every Scalar window
+    /// (see `ScalarWindow`).
+    override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
+        let editor = super.fieldEditor(createFlag, for: object)
+        if let textView = editor as? NSTextView {
+            textView.applyScalarTextColors()
+            DispatchQueue.main.async {
+                textView.applyScalarTextColors()
+            }
+        }
+        return editor
+    }
+
     override func cancelOperation(_ sender: Any?) {
         if let onCancelOperation {
             onCancelOperation()
@@ -156,15 +169,8 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         let clamped = min(max(intensity, 0.3), 1.0)
         // Default 0.85 -> alpha ~0.44; 1.0 (Airy) -> ~0.36; 0.3 (Frosted) -> ~0.72
         let alpha = CGFloat(0.87 - clamped * 0.51)
-        // Neutral glass: paper white by day, graphite surface by night. No hue of its own.
-        return NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            if isDark {
-                return NSColor.scalarHex(0x17181C).withAlphaComponent(min(alpha + 0.06, 0.80))
-            } else {
-                return NSColor.scalarHex(0xFFFFFF).withAlphaComponent(alpha)
-            }
-        }
+        // Neutral glass, as on the website: the warmth comes from the light the ƒ throws inside it.
+        return ScalarBrand.quickGlassTint(alpha: alpha)
     }
 
     private static func makeLegacyQuickSurfaceView(frame: NSRect, content: NSView) -> NSVisualEffectView {

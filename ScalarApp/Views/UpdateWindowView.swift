@@ -11,18 +11,16 @@ struct UpdateWindowView: View {
 
     @State private var installError: String? = nil
 
-    private var appIconImage: NSImage {
-        NSApp.applicationIconImage ?? NSImage(systemSymbolName: "function", accessibilityDescription: "Scalar") ?? NSImage()
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 16) {
-                Image(nsImage: appIconImage)
-                    .resizable()
-                    .interpolation(.high)
+                ScalarBrandIcon(size: 56 * 824 / 1024)
                     .frame(width: 56, height: 56)
-                    .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+                    .background {
+                        ScalarMoltenGlow(intensity: 0.7)
+                            .frame(width: 56 * 2.2, height: 56 * 1.6)
+                            .offset(y: 8)
+                    }
 
                 VStack(alignment: .leading, spacing: 4) {
                     headerContent
@@ -58,7 +56,13 @@ struct UpdateWindowView: View {
         }
         .padding(24)
         .frame(width: 448)
-        .scalarInk()
+        .scalarWindowRoot()
+        .background {
+            ZStack {
+                ScalarBrand.canvas
+                ScalarAmbientLight(source: UnitPoint(x: 0.08, y: -0.1), intensity: 0.8)
+            }
+        }
     }
 
     @ViewBuilder
@@ -74,7 +78,7 @@ struct UpdateWindowView: View {
         case .upToDate(let current):
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                    .foregroundStyle(ScalarBrand.accentText)
                 Text("Scalar is Up to Date")
                     .font(.system(size: 15, weight: .semibold))
             }
@@ -102,7 +106,7 @@ struct UpdateWindowView: View {
         case .readyToInstall(let release, _):
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.seal.fill")
-                    .foregroundStyle(.green)
+                    .foregroundStyle(ScalarBrand.accentText)
                 Text("Ready to Install Scalar \(release.version)")
                     .font(.system(size: 15, weight: .semibold))
             }
@@ -147,7 +151,7 @@ struct UpdateWindowView: View {
                     if release.sha256 != nil {
                         Label("SHA-256 Verified", systemImage: "checkmark.shield")
                             .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(.green)
+                            .foregroundStyle(ScalarBrand.accentText)
                     }
                 }
 
@@ -203,6 +207,7 @@ struct UpdateWindowView: View {
                 Task { await updater.checkForUpdates(userInitiated: true) }
             }
             Button("Done") { onClose() }
+                .buttonStyle(ScalarProminentButtonStyle())
                 .keyboardShortcut(.defaultAction)
 
         case .available(let release):
@@ -211,6 +216,8 @@ struct UpdateWindowView: View {
                 installError = nil
                 Task { await updater.downloadUpdate(release) }
             }
+            // The primary action is the brand's graphite capsule, never the system accent.
+            .buttonStyle(ScalarProminentButtonStyle())
             .keyboardShortcut(.defaultAction)
 
         case .downloading:
@@ -226,6 +233,7 @@ struct UpdateWindowView: View {
                     installError = error.localizedDescription
                 }
             }
+            .buttonStyle(ScalarProminentButtonStyle())
             .keyboardShortcut(.defaultAction)
 
         case .error:
@@ -234,6 +242,7 @@ struct UpdateWindowView: View {
                 installError = nil
                 Task { await updater.checkForUpdates(userInitiated: true) }
             }
+            .buttonStyle(ScalarProminentButtonStyle())
             .keyboardShortcut(.defaultAction)
         }
     }

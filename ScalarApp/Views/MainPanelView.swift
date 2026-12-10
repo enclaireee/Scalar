@@ -19,7 +19,9 @@ struct MainPanelView: View {
             onDismiss: onDismiss
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .scalarInk()
+        // Molten orange for system controls, whatever accent is set in System Settings. The glass
+        // keeps the system's vibrant text styles, so no brand inks here.
+        .tint(ScalarBrand.accent)
         .onChange(of: vm.settings.glassIntensity) { _, newVal in
             onGlassIntensityChanged(newVal)
         }

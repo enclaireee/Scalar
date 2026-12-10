@@ -16,10 +16,6 @@ struct AboutScalarView: View {
         Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
     }
 
-    private var appIconImage: NSImage {
-        NSApp.applicationIconImage ?? NSImage(systemSymbolName: "function", accessibilityDescription: "Scalar") ?? NSImage()
-    }
-
     private let shortcuts: [(keys: String, label: String)] = [
         ("⌥ Space", "Toggle Quick Mode globally"),
         ("⌘ ↩", "Expand / Collapse Workbench"),
@@ -32,11 +28,15 @@ struct AboutScalarView: View {
         VStack(spacing: 18) {
             // Hero Icon + Title
             VStack(spacing: 0) {
-                Image(nsImage: appIconImage)
-                    .resizable()
-                    .interpolation(.high)
+                // The website's rendered icon (porcelain by day, graphite by night) on its own light.
+                // 84pt including the icon's transparent margin, as the app icon was drawn before.
+                ScalarBrandIcon(size: 84 * 824 / 1024)
                     .frame(width: 84, height: 84)
-                    .shadow(color: ScalarBrand.shade.opacity(0.28), radius: 10, y: 5)
+                    .background {
+                        ScalarMoltenGlow(intensity: 0.8)
+                            .frame(width: 84 * 2.4, height: 84 * 1.6)
+                            .offset(y: 12)
+                    }
                     .padding(.bottom, 12)
 
                 Text("Scalar")
@@ -59,7 +59,7 @@ struct AboutScalarView: View {
 
                     HStack(spacing: 5) {
                         Circle()
-                            .fill(engineStatusText.lowercased().contains("running") ? Color.green : Color.secondary.opacity(0.6))
+                            .fill(engineStatusText.lowercased().contains("running") ? ScalarBrand.accent : Color.secondary.opacity(0.6))
                             .frame(width: 6.5, height: 6.5)
                         Text("CAS: \(engineStatusText)")
                             .font(.system(size: 11.5))
@@ -110,7 +110,7 @@ struct AboutScalarView: View {
         }
         .padding(24)
         .frame(width: 400)
-        .scalarInk()
+        .scalarWindowRoot()
         .background {
             ZStack {
                 ScalarBrand.canvas

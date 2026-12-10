@@ -9,7 +9,9 @@ struct WelcomeStepView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingAppIcon(size: 88)
+            // The ƒ in molten glass, as on the website, floating on its own light.
+            ScalarGlassDrop(height: 88)
+                .frame(width: 88, height: 88)
                 .padding(.bottom, 24)
 
             Text("Scalar")
@@ -163,7 +165,7 @@ struct SummonStepView: View {
         HStack(spacing: 8) {
             if model.hasPressedHotKey {
                 Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                    .foregroundStyle(ScalarBrand.accentText)
                     .symbolEffect(.bounce, value: model.hotKeyPressCount)
                 Text("That's it. Scalar is one shortcut away.")
                     .foregroundStyle(.primary)
@@ -626,16 +628,17 @@ private struct ExampleChip: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12, weight: isActive ? .semibold : .medium))
-                .foregroundStyle(isActive ? ScalarBrand.onInk : (hovered ? Color.primary : Color.secondary))
+                .foregroundStyle(isActive ? ScalarBrand.accentText : (hovered ? Color.primary : Color.secondary))
                 .padding(.horizontal, 12)
                 .frame(height: 28)
                 .background {
                     ZStack {
-                        Capsule()
-                            .fill(Color.primary.opacity(hovered ? 0.07 : 0.04))
-                            .overlay(Capsule().strokeBorder(ScalarBrand.border, lineWidth: 0.5))
+                        // At rest a glass chip; chosen, a wash of molten light inside a molten rim.
+                        Color.clear
+                            .scalarGlassChip(in: Capsule())
+                            .overlay(Capsule().fill(Color.primary.opacity(hovered ? 0.04 : 0)))
                             .opacity(isActive ? 0 : 1)
-                        ScalarInkGloss(shape: Capsule(), lift: 0.8)
+                        ScalarAccentWash(shape: Capsule())
                             .opacity(isActive ? 1 : 0)
                     }
                 }
@@ -929,7 +932,7 @@ private struct WorkbenchMockCard: View {
         .frame(height: 26)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(line.isHighlighted ? ScalarBrand.accent.opacity(0.10) : Color.clear)
+                .fill(line.isHighlighted ? ScalarBrand.accentWash : Color.clear)
         )
     }
 }
@@ -998,7 +1001,7 @@ private struct BodeSketch: View {
                 MagnitudeCurve(closed: true)
                     .fill(
                         LinearGradient(
-                            colors: [ScalarBrand.accent.opacity(0.16), ScalarBrand.accent.opacity(0)],
+                            colors: [ScalarBrand.accent.opacity(0.22), ScalarBrand.accent.opacity(0)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -1013,10 +1016,10 @@ private struct BodeSketch: View {
                     .trim(from: 0, to: progress)
                     .stroke(
                         LinearGradient(gradient: ScalarBrand.moltenGradient, startPoint: .leading, endPoint: .trailing),
-                        style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+                        style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round)
                     )
 
-                // −3 dB cutoff marker
+                // −3 dB cutoff marker: a hollow molten ring and the website's ink readout
                 Group {
                     Path { path in
                         path.move(to: CGPoint(x: cutoff.x, y: 0))
@@ -1025,17 +1028,17 @@ private struct BodeSketch: View {
                     .stroke(ScalarBrand.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
 
                     Circle()
-                        .fill(ScalarBrand.accent)
-                        .frame(width: 6, height: 6)
+                        .fill(ScalarBrand.surface)
+                        .overlay(Circle().strokeBorder(ScalarBrand.accent, lineWidth: 2))
+                        .frame(width: 9, height: 9)
                         .position(cutoff)
 
                     Text("−3 dB · 339 Hz")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(ScalarBrand.accentText)
+                        .foregroundStyle(ScalarBrand.onInk)
                         .padding(.horizontal, 7)
                         .frame(height: 18)
-                        .background(Capsule().fill(ScalarBrand.surface))
-                        .overlay(Capsule().strokeBorder(ScalarBrand.accent.opacity(0.4), lineWidth: 0.5))
+                        .background(Capsule().fill(ScalarBrand.ink))
                         .position(x: cutoff.x + 52, y: cutoff.y + 24)
                 }
                 .opacity(markerShown ? 1 : 0)

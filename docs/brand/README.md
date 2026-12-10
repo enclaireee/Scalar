@@ -6,9 +6,9 @@ neutral: porcelain by day, graphite by night. Orange is the only colour, and it 
 glass, light or a stroke, never as a large flat fill.
 
 This is the macOS app's half of the brand shared with the Scalar website. The website's design
-system (DESIGN.md, brand/README.md) is the source of truth; this page records how the app applies
-it. The shared implementation lives in `ScalarApp/App/ScalarBrand.swift`, which holds every colour
-the app draws.
+system (DESIGN.md, brand/README.md, `src/styles/tokens.css`) is the source of truth; this page
+records how the app applies it. The shared implementation lives in
+`ScalarApp/App/ScalarBrand.swift`, which holds every colour the app draws.
 
 ## Files
 
@@ -16,11 +16,14 @@ the app draws.
 | --- | --- |
 | `scalar-icon-light.png` | App icon, 1024 px, porcelain plate (the default icon) |
 | `scalar-icon-dark.png` | App icon, 1024 px, graphite plate (dark appearance) |
+| `scalar-glyph-3d.png` | The website's glass ƒ, rendered on its own (190 × 300 px) |
 | `app-icon.svg` | Flat vector reference: the ƒ geometry and the molten gradient on the light plate |
 
-The `AppIcon` asset holds both PNGs at every macOS size (the dark set marked for the dark
-appearance). They are rendered by the website's three.js scene (`brand/render` in the website
-repository); render them again there rather than redrawing the icon by hand.
+The `AppIcon` asset holds both icon PNGs at every macOS size, with the dark set marked for the dark
+appearance. `ScalarBrandIcon` holds the same artwork at 256 and 512 px for drawing inside the app.
+`ScalarGlyph3D` holds the glass ƒ. All of them are rendered by the website's three.js scene
+(`brand/render` in the website repository). Render them again there rather than redrawing them by
+hand.
 
 ## Mark
 
@@ -29,66 +32,107 @@ for the stem and one for the crossbar, stroke width 58 on the 1024pt icon canvas
 
 | Use | How |
 | --- | --- |
-| Welcome tour, Settings sidebar | `ScalarAppIcon(size:)`: the molten ƒ on the neutral plate, throwing orange light |
-| Quick Bar, welcome tour demos | `ScalarMoltenMark(size:)`: the ƒ filled with the molten gradient, top to bottom |
+| Welcome tour | `ScalarGlassDrop(height:)`: the 3D glass ƒ over the pool of light it throws. It comes into focus once, then floats |
+| Settings sidebar, About, Update | `ScalarBrandIcon(size:)`: the app icon artwork for the current appearance. About and Update set it over the molten glow |
+| Quick Bar, welcome tour demos | `ScalarMoltenMark(size:)`: the ƒ filled with the molten gradient from the top of the stroke to its foot, along the same diagonal as the website's mark |
 | Menu bar | `ScalarBrand.menuBarImage()`: template image, so macOS tints it |
-| About, Update windows | `NSApp.applicationIconImage`: the `AppIcon` asset |
 
 Don't put the ƒ inside other shapes, recolour it, or rebuild it from a font glyph.
-In the welcome tour it may write itself once (stem, then crossbar). Nowhere else is it animated.
 
 ## Colour
 
-**One hue.** *Molten orange* is the `AccentColor` asset in both appearances, so
-`Color.accentColor` (`ScalarBrand.accent`) resolves to it everywhere, unless the user picked their
-own accent in System Settings (that choice wins for fills and system controls).
+**One hue.** Molten orange is fixed in `ScalarBrand.accent`. The `AccentColor` asset is molten
+too, but the app never reads `Color.accentColor`. macOS swaps that colour for the user's own
+accent whenever System Settings › Appearance › Accent colour is set to anything but Multicolor.
+That's why the first pass of the rebrand still showed blue. Instead:
+
+- Every window root applies `scalarWindowRoot()`, which maps `.primary`, `.secondary` and
+  `.tertiary` onto the brand inks and tints system controls molten (`.tint`).
+- Every window is a `ScalarWindow` and the Quick Bar is a `ScalarPanel`. Their text fields get a
+  molten caret and an orange selection (`NSTextView.applyScalarTextColors`).
+- Primary actions use `ScalarProminentButtonStyle` instead of the system's default button.
+- Text fields use `scalarInputField` instead of the system focus ring.
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
 | `amber` | `#FFC21A` | `#FFC21A` | Lit end of the glass gradient |
-| `molten` / `accent` | `#FF6A10` | `#FF6A10` | Strokes, carets, focus, selection, tints. Graphics only |
+| `molten` / `accent` | `#FF6A10` | `#FF6A10` | Strokes, carets, focus rings, plot markers, tints. Graphics only |
 | `ember` | `#E8261A` | `#E8261A` | Pooled end of the glass gradient |
 | `accentText` (Kiln) | `#B93C0A` | `#FF8A3D` | The only orange for text, links and small symbols (5.2:1 / 8.3:1) |
+| `accentWash` | orange 12% | orange 16% | The light behind a selected row, line, tab or pill; its label is `accentText` |
+| `selectionNSColor` | orange 28% | orange 28% | Selected text |
+| `glowCore`, `glowEdge` | | | The two stops of the light molten glass throws |
+| `castLight` | molten 32% | molten 32% | The coloured shadow of glass objects (icon tiles, held keys, a selected card) |
 | `canvas` | `#F4F5F7` | `#0B0C0E` | Window ground (porcelain / graphite) |
-| `surface` | `#FFFFFF` | `#17181C` | Raised cards, keys, menus |
-| `well` | `#ECEEF1` | `#101114` | Recessed areas inside a card |
-| `ink` | `#0E0F13` | `#F2F3F5` | Primary text, the primary button |
+| `surface` | `#FFFFFF` | `#17181C` | Opaque raised surfaces, fields, markers |
+| `well` | `#ECEEF1` | `#111215` | Recessed areas inside a card |
+| `ink` | `#0E0F13` | `#F2F3F5` | Primary text, the primary button, readout pills |
+| `onInk` | `#FFFFFF` | `#0E0F13` | Text on an `ink` fill |
 | `inkSecondary` | `#50545E` | `#A6AAB3` | Body text, secondary plot curves |
-| `inkTertiary` | `#686D78` | `#8A8E98` | Meta lines, axis labels, line numbers |
-| `border` | black 9% | white 9% | 0.5pt hairlines |
-| `shade` | `#0E0F13` | black | Every shadow (always neutral) |
+| `inkTertiary` | `#62666F` | `#8A8E98` | Meta lines, axis labels, line numbers |
+| `border` / `borderStrong` | ink 8% / 14% | white 8% / 14% | 0.5pt hairlines (`line` / `line-strong`) |
+| `glass*`, `shadowNear`, `shadowFar` | | | The website's `glass` utility, value for value |
+| `key*` | | | The website's keycaps, value for value |
+| `shade` | `#0E0F13` | black | Every neutral shadow |
 
-Every window applies `.scalarInk()` at its root, which maps `.primary`, `.secondary` and
-`.tertiary` onto the three inks.
+The values match `tokens.css` with one exception. The daytime `inkTertiary` is `#62666F`, a step
+darker than the website's `#686D78`. The website value measures 4.46:1 on wells and 4.28:1 under
+the Quick Bar's warm light, which fails WCAG AA. `#62666F` keeps at least 4.75:1.
 
-Green (success) and red (errors, unstable poles) stay system colours for meaning. There is no
-other orange: warnings use `accentText`.
+Green and red stay system colours where they carry meaning:
 
-**Don't:** set text in `molten`, put orange on large flat areas, tint glass or shadows with any
-hue, or introduce a second accent.
+- **Green:** BIBO stable, the left half-plane wash.
+- **Red:** errors, unstable systems, negative margins, recording, destructive actions.
+
+Confirmations (copied, saved, shortcut set) use `accentText`, and so do warnings (Marginal, low
+phase margin).
+
+**Don't:**
+
+- set text in `molten`;
+- put orange on large flat areas;
+- tint glass or shadows with any other hue;
+- introduce a second accent.
 
 ## Depth
 
-Depth is physical: neutral light from above, translucent glass, neutral shadows. The only
-coloured light is the orange the molten glass throws (`castLight`).
+Depth is physical, as on the website: one neutral light from above, translucent glass with a
+specular rim, neutral shadows. Warm light exists only where molten glass casts it ("The Light Has
+a Source"): from the ƒ in the Quick Bar, under the 3D ƒ and the icon, and as the coloured shadow
+of icon tiles and held keys. There is no free-floating orange haze behind content.
 
 | Piece | Where | How |
 | --- | --- | --- |
-| `ScalarAmbientLight` | Behind the welcome tour, Workbench, Settings, About; on the Quick Bar glass | A faint neutral sheen from the top, with a slightly deeper floor |
-| `scalarRaised` | Cards, setting groups, inspector cards, the menu bar mock | Surface fill, a white specular rim on the top edge, a neutral contact shadow and a long soft drop. Selected: accent border and the light the glass throws |
+| `ScalarAmbientLight` | Behind the welcome tour, Workbench, Settings, About, Update | One neutral light from above: a faint white sheen and a slightly deeper floor. Never coloured |
+| `ScalarCastLight` | Inside the Quick Bar glass | The warm light the molten ƒ throws into the glass from where it sits: an orange core and a wide amber edge, capped so tertiary text keeps 4.5:1 |
+| `ScalarMoltenGlow` | Under the 3D ƒ and the icon in About and Update | The website's `molten-glow`: a strong core and a wide faint edge |
+| `scalarRaised` | Cards, setting groups, inspector cards, the menu bar mock | The website's `glass`: translucent glass (78% at the top, 58% below), a 135° specular rim, a 0.5pt edge and a shade along the foot. It sits on a neutral contact shadow and a long soft drop, cut out under the glass so they never show through. Selected: a molten rim, and the glass throws orange light |
+| `scalarGlassChip` | Example chips in the welcome tour | The website's `glass-chip`: surface at 55%, a strong hairline, a top rim |
 | `scalarWell` | Math previews, the shortcut keys in About, the Reference search field | The well colour with a neutral inner shadow along the top edge |
+| `scalarInputField` | Plot range fields, the update feed URL | A surface field with a strong hairline. Focused: a molten ring and a soft halo |
+| `ScalarAccentWash` | Selected plot-mode pills, the active example chip | Orange light behind the label, a fine molten rim, a white top rim. Label in `accentText` |
 | `ScalarAccentGloss` | Tour progress | The molten gradient lit from the top, a fine rim, a little cast light. No text on it |
-| `ScalarInkGloss` | Selected pills and plot tabs | The ink capsule with a specular top edge; labels in `onInk` |
-| `ScalarProminentButtonStyle` | The one primary action on a screen | Ink capsule (graphite by day, white by night), specular top edge, a sliver of molten light rising on hover, scale 0.97 on press |
-| `ScalarIconTile` | Feature icons, Settings sidebar | An SF Symbol in molten glass on a small tile of the icon's neutral plate; plain surface and secondary ink when not selected |
-| Quick Bar glass | `FloatingPanelController.adaptiveGlassTint` | System Liquid Glass with a neutral tint: white by day, `#17181C` by night |
+| `ScalarProminentButtonStyle` | The one primary action on a screen; the default buttons in Update | The website's `action-button`: ink capsule (graphite by day, white by night) and a specular top edge. On hover, a pool of molten light rises from below. Scales to 0.97 on press |
+| `ScalarIconTile` | Feature icons, Settings sidebar | A small keycap plate with the symbol in molten glass and its orange light behind it. Not selected: a glass chip with the symbol in secondary ink |
+| Keycaps | Welcome tour shortcut step | The website's keycaps: key-top to key-bottom face, key-side base, specular rim. Held keys take an orange wash, a molten edge and cast light |
+| Quick Bar glass | `FloatingPanelController.adaptiveGlassTint` | System Liquid Glass with a neutral tint at the user's Glass opacity: white by day, `#1C1E24` by night. Lit from the ƒ by `ScalarCastLight` |
 
 ## Plots
 
-The primary curve is stroked with the molten gradient along x (amber → orange → ember) over a
-faint orange area fill. Secondary curves (overlays, Bode phase) use `inkSecondary`; overlays are
-told apart by dash pattern. Roots are ink dots, extrema secondary-ink rings, the −3 dB markers
-molten strokes with Kiln labels.
+The primary curve is stroked with the molten gradient along x (amber → orange → ember) at 2.5pt
+(2.25pt in the Quick Bar). Under it is an orange area fill that fades from 22% to nothing, as on
+the website. Secondary curves (overlays, Bode phase) use `inkSecondary`; overlays are told apart by
+dash pattern.
+
+| Element | Style |
+| --- | --- |
+| Hovered point, Bode cutoff | Hollow molten ring on a surface fill |
+| Readouts (−3 dB) | Ink pill with `onInk` text |
+| Roots, poles | Ink |
+| Extrema | Secondary-ink rings |
+| Zeros | Molten rings |
+
+Stability keeps green and red.
 
 ## Type
 
@@ -106,9 +150,29 @@ only, on top of the ambient light.
 
 ## Motion
 
-Motion explains what happened; it isn't decoration. Prefer short ease-out fades (≤ 0.4s), real
-key travel on keycaps, and plots that draw in once. Respect Reduce Motion everywhere. No looping
-ambient animation, no blur transitions, no breathing halos.
+Motion is physical and explains what happened.
+
+- **Ease:** things settle into place on the website's long exponential ease-out
+  (`cubic-bezier(0.16, 1, 0.3, 1)`).
+- **State changes:** short fades.
+- **Keycaps:** real key travel.
+- **Plots:** draw in once.
+- **The glass ƒ:** on the welcome tour it comes into focus once, then floats slowly: a few points
+  up and −1.2°, on a 7 s cycle, like the website's hero. It's the only looping motion in the app.
+- **Light:** never animates on its own. No breathing halos, no drifting haze.
+
+Respect Reduce Motion everywhere. With it on, the ƒ simply appears and stays still, and buttons
+don't scale.
+
+## Where the app differs from the website
+
+- **3D:** the website renders its glass live in three.js. The app uses pre-rendered images (the
+  icon and the glass ƒ) and draws the rest as 2D glass, to stay light on the CPU and GPU.
+- **Type:** the app keeps SF Pro (see Type above).
+- **System colours:** menus, pop-up button highlights and other menu-style chrome follow the
+  system accent. An app can't recolour them.
+- **Icon:** the layered Icon Composer version of the icon isn't built yet. The app ships the
+  flat light and dark renders.
 
 ## Voice
 

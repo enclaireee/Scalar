@@ -38,7 +38,7 @@ struct OnboardingView: View {
             }
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .scalarInk()
+        .scalarWindowRoot()
         .ignoresSafeArea()
         .focusEffectDisabled()
         .background(hiddenShortcuts)
