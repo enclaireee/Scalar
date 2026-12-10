@@ -62,10 +62,19 @@ jobs:
             --version "${{ steps.version.outputs.version }}" \
             --feed-base-url "https://github.com/${{ github.repository }}/releases/download"
 
-      - name: Prepare release notes with SHA-256 checksums
+      - name: Prepare release notes with changelog and SHA-256 checksums
         run: |
+          VER="${{ steps.version.outputs.version }}"
+          # The version's CHANGELOG section, so the release page and the in-app updater show what's new.
+          python3 - "$VER" > dist/CHANGELOG_SECTION.md <<'PY'
+          import pathlib, re, sys
+          v = sys.argv[1]
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          m = re.search(rf"^## \[{re.escape(v)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S)
+          print(m.group(1).strip() if m else f"Scalar {v} release.")
+          PY
           {
-            echo "## Scalar v${{ steps.version.outputs.version }}"
+            cat dist/CHANGELOG_SECTION.md
             echo ""
             echo "### SHA-256 Checksums"
             echo '```text'
