@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: macOS Build & Test
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Homebrew dependencies
+        run: |
+          brew install gmp mpfr eigen yyjson xcodegen
+
+      - name: Build & test C++17 CAS engine
+        run: |
+          make -C Engine HOMEBREW_PREFIX="$(brew --prefix)" USE_GIAC=0 all
+          ./Engine/test_engine.sh
+
+      - name: Run Swift 6 unit tests (ScalarCore)
+        run: |
+          swift test
+
+      - name: Build Release Scalar.app & verify bundle
+        run: |
+          chmod +x scripts/build-release.sh
+          USE_GIAC=0 ./scripts/build-release.sh --no-package

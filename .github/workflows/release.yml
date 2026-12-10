@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish macOS Release
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: version
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            VER="${{ inputs.version }}"
+          else
+            VER="${GITHUB_REF_NAME#v}"
+          fi
+          VER="${VER#v}"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Homebrew dependencies
+        run: |
+          brew install gmp mpfr eigen yyjson xcodegen
+
+      - name: Run C++ engine & Swift test suites
+        run: |
+          make -C Engine HOMEBREW_PREFIX="$(brew --prefix)" USE_GIAC=0 all
+          ./Engine/test_engine.sh
+          swift test
+
+      - name: Build & package Release artifacts + appcast.json
+        run: |
+          chmod +x scripts/build-release.sh
+          USE_GIAC=0 ./scripts/build-release.sh \
+            --version "${{ steps.version.outputs.version }}" \
+            --feed-base-url "https://github.com/${{ github.repository }}/releases/download"
+
+      - name: Prepare release notes with SHA-256 checksums
+        run: |
+          {
+            echo "## Scalar v${{ steps.version.outputs.version }}"
+            echo ""
+            echo "### SHA-256 Checksums"
+            echo '```text'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } > dist/RELEASE_NOTES.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Scalar ${{ steps.version.outputs.tag }}
+          body_path: dist/RELEASE_NOTES.md
+          draft: false
+          prerelease: ${{ contains(steps.version.outputs.version, '-') }}
+          files: |
+            dist/Scalar-${{ steps.version.outputs.version }}-arm64.zip
+            dist/Scalar-${{ steps.version.outputs.version }}-arm64.zip.sha256
+            dist/Scalar-${{ steps.version.outputs.version }}-arm64.dmg
+            dist/Scalar-${{ steps.version.outputs.version }}-arm64.dmg.sha256
+            dist/SHA256SUMS.txt
+            dist/appcast.json

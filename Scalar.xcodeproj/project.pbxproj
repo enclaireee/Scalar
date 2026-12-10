@@ -1,0 +1,486 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		03729AE169E087575299858C /* FloatingPanelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 835E4A58BC4C4F80AE91D271 /* FloatingPanelController.swift */; };
+		1592001025E4B7FAA62218F5 /* VisualEffectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81E758E5FCFA38F7838CA8A5 /* VisualEffectView.swift */; };
+		5F7F52068C65C9A2E525647A /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5CB87EA3A9E806779D6B9C5 /* SettingsView.swift */; };
+		6A12E33626CE37E0FD577A5F /* PlotCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCCEE8EB6309EF01D162BE5D /* PlotCanvasView.swift */; };
+		6FBB408962FC849810F10589 /* UpdateWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4604FF0A7D2C801E4E378903 /* UpdateWindowView.swift */; };
+		797D22A894629D3E2261CBFF /* ScalarApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D49C8BF1EE5CB7AE2A610DA /* ScalarApp.swift */; };
+		7BC8D8AC1C1E6A6788EE20AE /* GlobalHotKeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63F7A278B9054642AB5FAB59 /* GlobalHotKeyManager.swift */; };
+		822667CACED0DA08F0B079E5 /* ScalarViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 501B4621B4C662841744E990 /* ScalarViewModel.swift */; };
+		8D53DF68B23E5BACF4573A9A /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72F92DA822A4D6224E1050B7 /* AppDelegate.swift */; };
+		8F1E078E2A9AD316B96C3122 /* ServiceManagement.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 68C10E89CA96BF6CBD7767DC /* ServiceManagement.framework */; };
+		906DE63BE2101DFF1CF9EE21 /* AboutScalarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30641D5C27CEFA46DCD89274 /* AboutScalarView.swift */; };
+		91988C0993CAA25B4C8F7FC0 /* MathFormulaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55D1C705F5C1E69BBBEC3D80 /* MathFormulaView.swift */; };
+		B4E08AA616AE449FB42B0F1D /* ScalarCore in Frameworks */ = {isa = PBXBuildFile; productRef = BAB41B4D31688594C4E14945 /* ScalarCore */; };
+		B8E263107858A7D2142AA309 /* ComprehensiveModeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAF7C57F7593809B220A477D /* ComprehensiveModeView.swift */; };
+		B9BF29D01B504C0393BFA949 /* Carbon.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 05EC31BB7DE5C5EE789EAB65 /* Carbon.framework */; };
+		DDB4B0EF97A43A5856C18F84 /* QuickModeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06F0D2D274C59EB0516B7232 /* QuickModeView.swift */; };
+		F2C978D7FC77C910C5E93DED /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5EFD833B68040C0114DE5CEE /* Assets.xcassets */; };
+		FCE21F3EDE7A245795076AE4 /* MainPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE3D03DAB10308733BF6B4B6 /* MainPanelView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		05EC31BB7DE5C5EE789EAB65 /* Carbon.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Carbon.framework; path = System/Library/Frameworks/Carbon.framework; sourceTree = SDKROOT; };
+		06F0D2D274C59EB0516B7232 /* QuickModeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickModeView.swift; sourceTree = "<group>"; };
+		1D49C8BF1EE5CB7AE2A610DA /* ScalarApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScalarApp.swift; sourceTree = "<group>"; };
+		30641D5C27CEFA46DCD89274 /* AboutScalarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutScalarView.swift; sourceTree = "<group>"; };
+		4604FF0A7D2C801E4E378903 /* UpdateWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateWindowView.swift; sourceTree = "<group>"; };
+		501B4621B4C662841744E990 /* ScalarViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScalarViewModel.swift; sourceTree = "<group>"; };
+		55D1C705F5C1E69BBBEC3D80 /* MathFormulaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MathFormulaView.swift; sourceTree = "<group>"; };
+		5EFD833B68040C0114DE5CEE /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		63F7A278B9054642AB5FAB59 /* GlobalHotKeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotKeyManager.swift; sourceTree = "<group>"; };
+		68C10E89CA96BF6CBD7767DC /* ServiceManagement.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ServiceManagement.framework; path = System/Library/Frameworks/ServiceManagement.framework; sourceTree = SDKROOT; };
+		703CFEDA23E6F0B8847EBB34 /* Scalar.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Scalar.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		72F92DA822A4D6224E1050B7 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		81E758E5FCFA38F7838CA8A5 /* VisualEffectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualEffectView.swift; sourceTree = "<group>"; };
+		835E4A58BC4C4F80AE91D271 /* FloatingPanelController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingPanelController.swift; sourceTree = "<group>"; };
+		AAF7C57F7593809B220A477D /* ComprehensiveModeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComprehensiveModeView.swift; sourceTree = "<group>"; };
+		B094710DEEFB93B61E1A4246 /* EngineeringCalc */ = {isa = PBXFileReference; lastKnownFileType = folder; name = EngineeringCalc; path = .; sourceTree = SOURCE_ROOT; };
+		B5CB87EA3A9E806779D6B9C5 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		BCCEE8EB6309EF01D162BE5D /* PlotCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlotCanvasView.swift; sourceTree = "<group>"; };
+		BE3D03DAB10308733BF6B4B6 /* MainPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainPanelView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		706B6011B7768FF9558FA34F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B4E08AA616AE449FB42B0F1D /* ScalarCore in Frameworks */,
+				B9BF29D01B504C0393BFA949 /* Carbon.framework in Frameworks */,
+				8F1E078E2A9AD316B96C3122 /* ServiceManagement.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		071F8CE68FC48613EDC55089 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				30641D5C27CEFA46DCD89274 /* AboutScalarView.swift */,
+				AAF7C57F7593809B220A477D /* ComprehensiveModeView.swift */,
+				BE3D03DAB10308733BF6B4B6 /* MainPanelView.swift */,
+				06F0D2D274C59EB0516B7232 /* QuickModeView.swift */,
+				B5CB87EA3A9E806779D6B9C5 /* SettingsView.swift */,
+				4604FF0A7D2C801E4E378903 /* UpdateWindowView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		1AD3A4FDF68A1FA230F3963A /* ViewModels */ = {
+			isa = PBXGroup;
+			children = (
+				501B4621B4C662841744E990 /* ScalarViewModel.swift */,
+			);
+			path = ViewModels;
+			sourceTree = "<group>";
+		};
+		28320CD22CD76C065EEF4E42 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				B094710DEEFB93B61E1A4246 /* EngineeringCalc */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		3344E461BE20594E797CD449 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				72F92DA822A4D6224E1050B7 /* AppDelegate.swift */,
+				835E4A58BC4C4F80AE91D271 /* FloatingPanelController.swift */,
+				63F7A278B9054642AB5FAB59 /* GlobalHotKeyManager.swift */,
+				1D49C8BF1EE5CB7AE2A610DA /* ScalarApp.swift */,
+				81E758E5FCFA38F7838CA8A5 /* VisualEffectView.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		45643A744CD7D4E8487B15E3 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				703CFEDA23E6F0B8847EBB34 /* Scalar.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		5D631D2E694B11890C359C4E /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				05EC31BB7DE5C5EE789EAB65 /* Carbon.framework */,
+				68C10E89CA96BF6CBD7767DC /* ServiceManagement.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		6575976A7DE56BE67C377E28 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				5EFD833B68040C0114DE5CEE /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		9096105AF81792FE4C26A922 = {
+			isa = PBXGroup;
+			children = (
+				28320CD22CD76C065EEF4E42 /* Packages */,
+				CD059344393986D4E1634ACF /* ScalarApp */,
+				5D631D2E694B11890C359C4E /* Frameworks */,
+				45643A744CD7D4E8487B15E3 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		9B47A5F4085193FA69091A50 /* Components */ = {
+			isa = PBXGroup;
+			children = (
+				55D1C705F5C1E69BBBEC3D80 /* MathFormulaView.swift */,
+				BCCEE8EB6309EF01D162BE5D /* PlotCanvasView.swift */,
+			);
+			path = Components;
+			sourceTree = "<group>";
+		};
+		CD059344393986D4E1634ACF /* ScalarApp */ = {
+			isa = PBXGroup;
+			children = (
+				3344E461BE20594E797CD449 /* App */,
+				9B47A5F4085193FA69091A50 /* Components */,
+				6575976A7DE56BE67C377E28 /* Resources */,
+				1AD3A4FDF68A1FA230F3963A /* ViewModels */,
+				071F8CE68FC48613EDC55089 /* Views */,
+			);
+			path = ScalarApp;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		F527CDAA46FFD5C9BE475B40 /* Scalar */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E6357F77BC34031A743B6FAC /* Build configuration list for PBXNativeTarget "Scalar" */;
+			buildPhases = (
+				869AED08FF84F43D5206D1C1 /* Sources */,
+				DC59D492AF75194180AC580C /* Resources */,
+				706B6011B7768FF9558FA34F /* Frameworks */,
+				981F7D687DB44D5289E91FD3 /* Embed scalar-engine Binary */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Scalar;
+			packageProductDependencies = (
+				BAB41B4D31688594C4E14945 /* ScalarCore */,
+			);
+			productName = Scalar;
+			productReference = 703CFEDA23E6F0B8847EBB34 /* Scalar.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		9E13829EC54F9D61C4946C76 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					F527CDAA46FFD5C9BE475B40 = {
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = 6DCA03EA965BCC755FDF88AD /* Build configuration list for PBXProject "Scalar" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 9096105AF81792FE4C26A922;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				39A3D1169AA551F6EA8BE23F /* XCLocalSwiftPackageReference "." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 45643A744CD7D4E8487B15E3 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F527CDAA46FFD5C9BE475B40 /* Scalar */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		DC59D492AF75194180AC580C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F2C978D7FC77C910C5E93DED /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		981F7D687DB44D5289E91FD3 /* Embed scalar-engine Binary */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed scalar-engine Binary";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "ENGINE_SRC=\"${SRCROOT}/Engine/scalar-engine\"\nDEST_DIR=\"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\nmkdir -p \"${DEST_DIR}\"\nif [ -f \"${ENGINE_SRC}\" ]; then\n  cp -f \"${ENGINE_SRC}\" \"${DEST_DIR}/scalar-engine\"\n  chmod +x \"${DEST_DIR}/scalar-engine\"\nelse\n  echo \"warning: Engine/scalar-engine not found at ${ENGINE_SRC}\"\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		869AED08FF84F43D5206D1C1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				906DE63BE2101DFF1CF9EE21 /* AboutScalarView.swift in Sources */,
+				8D53DF68B23E5BACF4573A9A /* AppDelegate.swift in Sources */,
+				B8E263107858A7D2142AA309 /* ComprehensiveModeView.swift in Sources */,
+				03729AE169E087575299858C /* FloatingPanelController.swift in Sources */,
+				7BC8D8AC1C1E6A6788EE20AE /* GlobalHotKeyManager.swift in Sources */,
+				FCE21F3EDE7A245795076AE4 /* MainPanelView.swift in Sources */,
+				91988C0993CAA25B4C8F7FC0 /* MathFormulaView.swift in Sources */,
+				6A12E33626CE37E0FD577A5F /* PlotCanvasView.swift in Sources */,
+				DDB4B0EF97A43A5856C18F84 /* QuickModeView.swift in Sources */,
+				797D22A894629D3E2261CBFF /* ScalarApp.swift in Sources */,
+				822667CACED0DA08F0B079E5 /* ScalarViewModel.swift in Sources */,
+				5F7F52068C65C9A2E525647A /* SettingsView.swift in Sources */,
+				6FBB408962FC849810F10589 /* UpdateWindowView.swift in Sources */,
+				1592001025E4B7FAA62218F5 /* VisualEffectView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		0E372D46AF867F62F04B1E8A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ScalarApp/Scalar.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = NO;
+				INFOPLIST_FILE = ScalarApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.scalar.app;
+				PRODUCT_NAME = Scalar;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.9;
+			};
+			name = Debug;
+		};
+		20DE1B88A98A02AE344B2E00 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ScalarApp/Scalar.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = NO;
+				INFOPLIST_FILE = ScalarApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.scalar.app;
+				PRODUCT_NAME = Scalar;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.9;
+			};
+			name = Release;
+		};
+		2336959903AE2C3948507631 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		788B23CD4240F050332288C2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		6DCA03EA965BCC755FDF88AD /* Build configuration list for PBXProject "Scalar" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				788B23CD4240F050332288C2 /* Debug */,
+				2336959903AE2C3948507631 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E6357F77BC34031A743B6FAC /* Build configuration list for PBXNativeTarget "Scalar" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0E372D46AF867F62F04B1E8A /* Debug */,
+				20DE1B88A98A02AE344B2E00 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		39A3D1169AA551F6EA8BE23F /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		BAB41B4D31688594C4E14945 /* ScalarCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ScalarCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 9E13829EC54F9D61C4946C76 /* Project object */;
+}

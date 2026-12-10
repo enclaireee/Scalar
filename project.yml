@@ -1,0 +1,54 @@
+name: Scalar
+options:
+  bundleIdPrefix: com.scalar
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+packages:
+  ScalarCore:
+    path: .
+
+targets:
+  Scalar:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: ScalarApp
+        excludes:
+          - Info.plist
+          - Scalar.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.scalar.app
+        PRODUCT_NAME: Scalar
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: ScalarApp/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ScalarApp/Scalar.entitlements
+        SWIFT_VERSION: "5.9"
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        COMBINE_HIDPI_IMAGES: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        ENABLE_HARDENED_RUNTIME: NO
+    dependencies:
+      - package: ScalarCore
+      - sdk: Carbon.framework
+      - sdk: ServiceManagement.framework
+    postBuildScripts:
+      - name: Embed scalar-engine Binary
+        script: |
+          ENGINE_SRC="${SRCROOT}/Engine/scalar-engine"
+          DEST_DIR="${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+          mkdir -p "${DEST_DIR}"
+          if [ -f "${ENGINE_SRC}" ]; then
+            cp -f "${ENGINE_SRC}" "${DEST_DIR}/scalar-engine"
+            chmod +x "${DEST_DIR}/scalar-engine"
+          else
+            echo "warning: Engine/scalar-engine not found at ${ENGINE_SRC}"
+          fi
+        basedOnDependencyAnalysis: false

@@ -1,0 +1,41 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+
+# Xcode & SwiftPM
+/.build/
+/build/
+/Packages/
+DerivedData/
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+.swiftpm/configuration/registries.json
+.swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
+.netrc
+
+# C++ Engine build artifacts
+Engine/build/
+Engine/scalar-engine
+*.o
+*.d
+
+# Release distribution & temporary outputs
+/dist/
+*.dmg
+*.zip
+*.sha256
+
+# Editor / local tooling
+.vscode/
+.idea/
+*.swp
+*~
