@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-10
+
 ### Added
 - **First-Run Welcome Tour**: A dedicated, always-dark onboarding window on first launch with an animated aurora backdrop, a stroke-drawn ƒ mark, and depth-of-field transitions between six steps:
   - **Welcome** — brand hero with floating math glyphs.
@@ -16,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Workbench** — feature overview with a self-drawing Bode plot of an RC filter.
   - **All Set** — menu-bar locator, Launch at Login and Dock toggles, and a shortcut cheat sheet; finishing opens the Quick Bar.
 - Replay the tour anytime via **Welcome Tour…** in the menu bar menu, the app menu, or **Settings → General**. Developers can force it with the `-ScalarShowOnboarding YES` launch argument.
+
+### Changed
+- **Workbench windows**: Workbench now runs in real native windows with a unified titlebar, cascading multi-window support (`⌘N`), native File/Edit/Window menus, and a Quick Mode bar that stays independent.
+- **Scratchpad**: Per-window state, debounced saving, SI-aware variable chaining, inline parameter scrubbing, actionable Inspector cards, history pinning, and Markdown/LaTeX/PNG export.
+- **Engine & parser**: User-defined functions work in evaluation, inspection and plots; better `ln`/`log` simplification and symbolic log/exp solving; compact input such as `ln30`; Bode, pole-zero and Inspector support for any single-variable transfer function.
+- **Plotter**: Multi-curve overlays with a legend, live resampling while panning and zooming, gain/phase-margin and stability pills, and Retina PNG export.
+- **Settings**: Redesigned sidebar with compact native rows and a searchable Reference tab for syntax and shortcuts.
 
 ## [1.0.0] - 2026-12-10
 
