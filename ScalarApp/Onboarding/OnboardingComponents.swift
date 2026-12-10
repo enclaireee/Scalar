@@ -204,21 +204,10 @@ struct OnboardingMessage: View {
 // MARK: - Surfaces
 
 extension View {
-    /// Raised card on the canvas: surface fill, hairline border, soft contact shadow.
-    /// Selection is shown with an accent border, never a glow.
+    /// Raised card on the canvas (see `scalarRaised`): lit from above with a specular top rim and
+    /// a midnight-tinted shadow. Selection draws an accent border and turns the shadow blue.
     func onboardingCard(cornerRadius: CGFloat = 12, isSelected: Bool = false) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return self
-            .background(shape.fill(ScalarBrand.surface))
-            .clipShape(shape)
-            .overlay(
-                shape.strokeBorder(
-                    isSelected ? Color.accentColor : ScalarBrand.border,
-                    lineWidth: isSelected ? 1.5 : 0.5
-                )
-            )
-            .shadow(color: .black.opacity(0.05), radius: 1, y: 0.5)
-            .shadow(color: .black.opacity(0.07), radius: 12, y: 5)
+        scalarRaised(cornerRadius: cornerRadius, isSelected: isSelected, elevation: .medium, clips: true)
     }
 }
 
@@ -264,7 +253,7 @@ struct OnboardingLinkButtonStyle: ButtonStyle {
 
 // MARK: - Progress
 
-/// Five short segments, one per step after Welcome; reached steps fill with the accent.
+/// Five short segments, one per step after Welcome; reached steps fill with glossy Scalar Blue.
 /// Earlier steps are clickable to jump back.
 struct OnboardingProgress: View {
     let steps: [OnboardingModel.Step]
@@ -278,11 +267,15 @@ struct OnboardingProgress: View {
                 Button {
                     onSelect(step)
                 } label: {
-                    Capsule()
-                        .fill(reached ? Color.accentColor : Color.primary.opacity(0.13))
-                        .frame(width: 20, height: 4)
-                        .padding(.vertical, 8)
-                        .contentShape(Rectangle())
+                    ZStack {
+                        Capsule()
+                            .fill(Color.primary.opacity(0.13))
+                        ScalarAccentGloss(shape: Capsule(), lift: 0.4)
+                            .opacity(reached ? 1 : 0)
+                    }
+                    .frame(width: 20, height: 4)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(step.rawValue > current.rawValue)
@@ -345,7 +338,7 @@ struct OnboardingKeycap: View {
         ZStack(alignment: .top) {
             // Base: the part of the key you only see below the face.
             shape
-                .fill(dark ? Color(white: 0.07) : Color(red: 0.80, green: 0.815, blue: 0.85))
+                .fill(dark ? Color(red: 0.055, green: 0.063, blue: 0.10) : Color(red: 0.78, green: 0.80, blue: 0.865))
                 .frame(height: height)
                 .offset(y: travel)
 
@@ -367,12 +360,31 @@ struct OnboardingKeycap: View {
                         lineWidth: isLit ? 1 : 0.5
                     )
                 )
+                .overlay(
+                    // Specular rim where the light from above hits the face.
+                    shape
+                        .inset(by: isLit ? 1 : 0.5)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [Color.white.opacity(dark ? 0.12 : 0.9), Color.white.opacity(0)],
+                                startPoint: .top,
+                                endPoint: UnitPoint(x: 0.5, y: 0.3)
+                            ),
+                            lineWidth: 1
+                        )
+                )
                 .overlay(legend)
                 .frame(height: height)
                 .offset(y: isPressed ? travel - 0.5 : 0)
         }
         .frame(width: spec.width, height: height + travel, alignment: .top)
-        .shadow(color: .black.opacity(dark ? 0.35 : 0.08), radius: 6, y: 4)
+        .shadow(
+            color: isLit
+                ? Color.accentColor.opacity(dark ? 0.30 : 0.22)
+                : ScalarBrand.midnight.opacity(dark ? 0.50 : 0.12),
+            radius: isLit ? 10 : 7,
+            y: 5
+        )
         .animation(.spring(response: 0.16, dampingFraction: 0.7), value: isPressed)
         .animation(.easeOut(duration: 0.25), value: isLit)
         .accessibilityElement()
@@ -435,6 +447,6 @@ struct MiniKeycap: View {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .strokeBorder(ScalarBrand.border, lineWidth: 0.5)
             )
-            .shadow(color: .black.opacity(colorScheme == .dark ? 0.45 : 0.10), radius: 0, y: 1)
+            .shadow(color: ScalarBrand.midnight.opacity(colorScheme == .dark ? 0.70 : 0.16), radius: 0, y: 1)
     }
 }

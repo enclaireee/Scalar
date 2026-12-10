@@ -65,14 +65,6 @@ struct ComprehensiveModeView: View {
         Color.primary.opacity(colorScheme == .dark ? 0.032 : 0.025)
     }
 
-    private var cardSurface: Color {
-        Color.primary.opacity(colorScheme == .dark ? 0.042 : 0.030)
-    }
-
-    private var cardBorder: Color {
-        Color.primary.opacity(colorScheme == .dark ? 0.085 : 0.075)
-    }
-
     private var glassInk: Color {
         colorScheme == .dark ? Color.white.opacity(0.92) : Color.black.opacity(0.84)
     }
@@ -139,7 +131,12 @@ struct ComprehensiveModeView: View {
                     .frame(width: geo.size.width, height: geo.size.height)
                 }
             }
-            .background(canvasBackground)
+            .background {
+                ZStack {
+                    canvasBackground
+                    ScalarAmbientLight(intensity: 0.8)
+                }
+            }
 
             // Floating Toast Pill (lifted cleanly above the 28pt bottom status bar)
             if let toast = vm.toastMessage {
@@ -1058,15 +1055,7 @@ struct ComprehensiveModeView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(cardSurface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(cardBorder, lineWidth: 0.5)
-                .allowsHitTesting(false)
-        )
+        .scalarRaised(cornerRadius: 8, elevation: .low)
     }
 
     // MARK: - Quiet Bottom Status Bar (28pt)
@@ -1215,15 +1204,7 @@ struct ComprehensiveModeView: View {
                 .transition(.opacity)
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(cardSurface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(cardBorder, lineWidth: 0.5)
-                .allowsHitTesting(false)
-        )
+        .scalarRaised(cornerRadius: 10, elevation: .low)
     }
 
     private func bindingRow(_ binding: SheetBindingItem) -> some View {
@@ -1336,13 +1317,9 @@ struct ComprehensiveModeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isHovered ? Color.primary.opacity(colorScheme == .dark ? 0.062 : 0.048) : cardSurface)
+                .fill(Color.primary.opacity(isHovered ? (colorScheme == .dark ? 0.035 : 0.025) : 0))
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(cardBorder, lineWidth: 0.5)
-                .allowsHitTesting(false)
-        )
+        .scalarRaised(cornerRadius: 10, elevation: .low)
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.11)) {
                 hoveredInspectorID = hovering ? item.id : (hoveredInspectorID == item.id ? nil : hoveredInspectorID)
@@ -1662,12 +1639,12 @@ struct ComprehensiveModeView: View {
         } label: {
             Text(title)
                 .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? Color.accentColor : glassSecondaryInk)
+                .foregroundStyle(isSelected ? Color.white : glassSecondaryInk)
                 .padding(.horizontal, 12)
                 .frame(height: 24)
                 .background(
-                    Capsule()
-                        .fill(isSelected ? Color.accentColor.opacity(colorScheme == .dark ? 0.26 : 0.16) : Color.clear)
+                    ScalarAccentGloss(shape: Capsule(), lift: 0.6)
+                        .opacity(isSelected ? 1 : 0)
                 )
         }
         .buttonStyle(.plain)

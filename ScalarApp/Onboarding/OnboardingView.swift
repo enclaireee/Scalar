@@ -1,8 +1,9 @@
 import ScalarCore
 import SwiftUI
 
-/// Root of Scalar's first-run welcome tour: the brand canvas with its engineering-paper grid,
-/// the current step, and a navigation footer. Follows the app's light / dark appearance.
+/// Root of Scalar's first-run welcome tour: the brand canvas, lit from above in Scalar Blue,
+/// with its engineering-paper grid, the current step, and a navigation footer. Follows the app's
+/// light / dark appearance.
 struct OnboardingView: View {
     @Bindable var model: OnboardingModel
     let demo: ScalarViewModel
@@ -17,6 +18,7 @@ struct OnboardingView: View {
     var body: some View {
         ZStack {
             ScalarBrand.canvas
+            ScalarAmbientLight()
             OnboardingPaper()
 
             VStack(spacing: 0) {
@@ -105,8 +107,7 @@ struct OnboardingView: View {
                     Text(model.step.primaryActionTitle)
                         .frame(minWidth: 84)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(ScalarProminentButtonStyle(size: .large))
                 .keyboardShortcut(.defaultAction)
             }
         }

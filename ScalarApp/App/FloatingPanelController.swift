@@ -156,12 +156,13 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         let clamped = min(max(intensity, 0.3), 1.0)
         // Default 0.85 -> alpha ~0.44; 1.0 (Airy) -> ~0.36; 0.3 (Frosted) -> ~0.72
         let alpha = CGFloat(0.87 - clamped * 0.51)
+        // A hint of Scalar Blue in both appearances, so the glass reads as Scalar's own.
         return NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             if isDark {
-                return NSColor(calibratedWhite: 0.10, alpha: min(alpha + 0.06, 0.80))
+                return NSColor(srgbRed: 0.085, green: 0.098, blue: 0.165, alpha: min(alpha + 0.06, 0.80))
             } else {
-                return NSColor(calibratedWhite: 0.96, alpha: alpha)
+                return NSColor(srgbRed: 0.952, green: 0.960, blue: 0.992, alpha: alpha)
             }
         }
     }

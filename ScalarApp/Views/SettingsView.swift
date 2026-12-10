@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 import ScalarCore
 
-/// Restrained, native macOS Settings window (`⌘,`) with monochrome sidebar navigation,
-/// compact grouped controls, and a searchable built-in Reference tab.
+/// Restrained, native macOS Settings window (`⌘,`) with tiled sidebar navigation (the selected
+/// tab's tile in the app icon's sapphire), raised grouped controls on the brand canvas, and a
+/// searchable built-in Reference tab.
 struct SettingsView: View {
     enum SettingsTab: String, CaseIterable, Identifiable {
         case general, mathAndEE, appearance, engine, reference, updates
@@ -75,7 +76,7 @@ struct SettingsView: View {
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    // MARK: - Sidebar (180pt, Monochrome)
+    // MARK: - Sidebar (180pt)
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -120,10 +121,7 @@ struct SettingsView: View {
             withAnimation(.easeOut(duration: 0.14)) { selectedTab = tab }
         } label: {
             HStack(spacing: 9) {
-                Image(systemName: tab.symbolName)
-                    .font(.system(size: 13.5, weight: .regular))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
-                    .frame(width: 18, alignment: .center)
+                ScalarIconTile(systemName: tab.symbolName, size: 20, isProminent: isSelected)
 
                 Text(tab.title)
                     .font(.system(size: 13, weight: isSelected ? .medium : .regular))
@@ -187,7 +185,12 @@ struct SettingsView: View {
             }
             .animation(.easeOut(duration: 0.14), value: selectedTab)
         }
-        .background(detailBackground)
+        .background {
+            ZStack {
+                detailBackground
+                ScalarAmbientLight(intensity: 0.8)
+            }
+        }
     }
 
     // MARK: - General
@@ -474,10 +477,7 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 30)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.05 : 0.04))
-            )
+            .scalarWell(cornerRadius: 8)
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08), lineWidth: 0.5)
@@ -635,8 +635,7 @@ struct SettingsView: View {
                         installError = nil
                         Task { await updater.downloadUpdate(release) }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                    .buttonStyle(ScalarProminentButtonStyle(size: .small))
                 }
                 if !release.releaseNotes.isEmpty {
                     Text(release.releaseNotes)
@@ -666,8 +665,7 @@ struct SettingsView: View {
                         installError = error.localizedDescription
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(ScalarProminentButtonStyle(size: .small))
             }
         case .error(let message):
             VStack(alignment: .leading, spacing: 4) {
@@ -777,7 +775,6 @@ private struct ReferenceItem: Identifiable {
 private struct SettingsGroup<Content: View>: View {
     let title: String
     @ViewBuilder var content: () -> Content
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -790,14 +787,7 @@ private struct SettingsGroup<Content: View>: View {
                 content()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.035 : 0.025))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.07), lineWidth: 0.5)
-            )
+            .scalarRaised(cornerRadius: 10, elevation: .low)
         }
     }
 }

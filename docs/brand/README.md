@@ -32,14 +32,34 @@ everywhere, unless the user picked their own accent in System Settings (that cho
 | Well | `#F3F4F7` | `#1E2025` | Recessed areas inside a card |
 | Border | black 9% | white 9% | 0.5pt hairlines |
 
-The icon tile colours (`#3E56BA → #273680 → #171D52`, highlight `#7B96FF`) belong to the app icon
-only. Don't use them as UI backgrounds.
+The icon tile colours (`#3E56BA → #273680 → #171D52`, highlight `#7B96FF`) are the app icon's
+material. In the UI they appear only through the depth system below (ambient light, shadow tint,
+icon tiles), never as flat backgrounds.
 
 Use system colours for meaning: green for success, orange for warnings and plot markers, red for
 errors.
 
-**Don't:** use gradients on text or buttons, add coloured glows or shadows, or introduce a second
-accent.
+**Don't:** use gradients on text, put glows on the mark or on text, or introduce a second accent.
+
+## Depth
+
+Scalar's surfaces borrow the app icon's lighting: light falls from the top left through sapphire
+glass. That gives the whole app a hint of Scalar Blue and a sense of depth without adding colour
+to content. All of it is static.
+
+| Piece | Where | How |
+| --- | --- | --- |
+| `ScalarAmbientLight` | Behind the welcome tour, Workbench, Settings, About; on the Quick Bar glass | A faint blue wash from the top (sapphire 24% dark, periwinkle 15% light), with a slightly deeper floor |
+| `scalarRaised` | Cards, setting groups, inspector cards, the menu bar mock | Surface fill whose top catches a little periwinkle, a white specular rim on the top edge, midnight-tinted shadows. Selected: accent border and a blue shadow |
+| `scalarWell` | Math previews, the shortcut keys in About, the Reference search field | The well colour with a midnight inner shadow along the top edge, so it sits below the surface |
+| `ScalarAccentGloss` | Selected pills and chips, progress, the menu bar ƒ | Scalar Blue lit from the top (white 22% → clear → black 10%), a fine top rim, a small blue shadow |
+| `ScalarProminentButtonStyle` | The one primary action on a screen | Same lighting as the gloss on a button, resting on a soft blue shadow; presses settle it |
+| `ScalarIconTile` | Feature icons, Settings sidebar | An SF Symbol on a small tile of the icon's sapphire glass; neutral when not selected |
+| Quick Bar glass | `FloatingPanelController.adaptiveGlassTint` | The glass tint leans slightly blue in both appearances |
+
+Rules: shadows are tinted midnight (or the accent for selected items), never neutral black. Light
+always comes from the top. Use one prominent button per screen. Keep the wash faint enough that
+content never sits on a visibly coloured background.
 
 ## Type
 
@@ -51,7 +71,8 @@ accent.
 ## Motif
 
 Engineering paper: 20pt minor lines with a heavier line every fifth, very faint, fading out
-toward the bottom (`OnboardingPaper`). It's static and used behind the welcome tour only.
+toward the bottom (`OnboardingPaper`). It's static and used behind the welcome tour only, on top
+of the ambient light.
 
 ## Motion
 

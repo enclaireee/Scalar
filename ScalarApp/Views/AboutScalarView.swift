@@ -36,7 +36,7 @@ struct AboutScalarView: View {
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 84, height: 84)
-                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                    .shadow(color: ScalarBrand.midnight.opacity(0.28), radius: 10, y: 5)
                     .padding(.bottom, 12)
 
                 Text("Scalar")
@@ -88,23 +88,13 @@ struct AboutScalarView: View {
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 8)
                             .frame(height: 22)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(Color.primary.opacity(0.065))
-                            )
+                            .scalarWell(cornerRadius: 5)
                     }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(nsColor: .controlBackgroundColor).opacity(0.65))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-            )
+            .scalarRaised(cornerRadius: 12, elevation: .low)
 
             // Actions + MIT License Footer
             VStack(spacing: 12) {
@@ -120,6 +110,11 @@ struct AboutScalarView: View {
         }
         .padding(24)
         .frame(width: 400)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background {
+            ZStack {
+                ScalarBrand.canvas
+                ScalarAmbientLight(source: UnitPoint(x: 0.5, y: -0.1))
+            }
+        }
     }
 }

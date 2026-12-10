@@ -38,8 +38,7 @@ struct WelcomeStepView: View {
                 Text("Get Started")
                     .frame(minWidth: 128)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .buttonStyle(ScalarProminentButtonStyle(size: .large))
             .keyboardShortcut(.defaultAction)
             .padding(.top, 38)
             .onboardingReveal(7)
@@ -626,16 +625,20 @@ private struct ExampleChip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(isActive ? Color.accentColor : (hovered ? Color.primary : Color.secondary))
+                .font(.system(size: 12, weight: isActive ? .semibold : .medium))
+                .foregroundStyle(isActive ? Color.white : (hovered ? Color.primary : Color.secondary))
                 .padding(.horizontal, 12)
                 .frame(height: 28)
-                .background(
-                    Capsule().fill(isActive ? Color.accentColor.opacity(0.12) : Color.primary.opacity(hovered ? 0.07 : 0.04))
-                )
-                .overlay(
-                    Capsule().strokeBorder(isActive ? Color.accentColor.opacity(0.35) : ScalarBrand.border, lineWidth: 0.5)
-                )
+                .background {
+                    ZStack {
+                        Capsule()
+                            .fill(Color.primary.opacity(hovered ? 0.07 : 0.04))
+                            .overlay(Capsule().strokeBorder(ScalarBrand.border, lineWidth: 0.5))
+                            .opacity(isActive ? 0 : 1)
+                        ScalarAccentGloss(shape: Capsule(), lift: 0.8)
+                            .opacity(isActive ? 1 : 0)
+                    }
+                }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -727,10 +730,7 @@ private struct DisciplineCard: View {
                 }
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(ScalarBrand.well)
-                )
+                .scalarWell(cornerRadius: 8)
 
                 HStack(alignment: .center, spacing: 6) {
                     Text(discipline.title)
@@ -824,14 +824,7 @@ private struct FeatureRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbolName)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 28, height: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.10))
-                )
+            ScalarIconTile(systemName: symbolName, size: 28)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -1146,14 +1139,7 @@ private struct PreferenceToggleRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbolName)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 28, height: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(ScalarBrand.well)
-                )
+            ScalarIconTile(systemName: symbolName, size: 28, isProminent: false)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
@@ -1179,8 +1165,6 @@ private struct PreferenceToggleRow: View {
 /// A plain macOS menu bar showing where Scalar's ƒ sits once the tour is over.
 private struct MenuBarMock: View {
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-
         HStack(spacing: 14) {
             Image(systemName: "applelogo")
                 .font(.system(size: 13))
@@ -1208,9 +1192,7 @@ private struct MenuBarMock: View {
         .padding(.horizontal, 14)
         .frame(width: 520, height: 28)
         // No clipping here: the callout hangs below the bar.
-        .background(shape.fill(ScalarBrand.surface))
-        .overlay(shape.strokeBorder(ScalarBrand.border, lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
+        .scalarRaised(cornerRadius: 8, elevation: .medium)
         .accessibilityElement()
         .accessibilityLabel("Scalar's ƒ icon sits in the macOS menu bar")
     }
@@ -1220,8 +1202,7 @@ private struct MenuBarMock: View {
             .foregroundStyle(Color.white)
             .frame(width: 30, height: 21)
             .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color.accentColor)
+                ScalarAccentGloss(shape: RoundedRectangle(cornerRadius: 5, style: .continuous))
             )
             .overlay(alignment: .bottom) {
                 Text("Scalar lives here")
@@ -1231,7 +1212,7 @@ private struct MenuBarMock: View {
                     .frame(height: 22)
                     .background(Capsule().fill(ScalarBrand.surface))
                     .overlay(Capsule().strokeBorder(ScalarBrand.border, lineWidth: 0.5))
-                    .shadow(color: .black.opacity(0.10), radius: 6, y: 3)
+                    .shadow(color: ScalarBrand.midnight.opacity(0.16), radius: 6, y: 3)
                     .fixedSize()
                     .offset(y: 32)
             }

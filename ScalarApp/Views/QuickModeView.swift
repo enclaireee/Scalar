@@ -127,6 +127,8 @@ struct QuickModeView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // Scalar Blue light falling from behind the ƒ mark onto the glass.
+        .background(ScalarAmbientLight(source: UnitPoint(x: 0.03, y: 0), intensity: 0.6))
         .clipped()
         .animation(revealAnimation, value: hasInput)
         .animation(revealAnimation, value: vm.showInlineMiniPlot)
