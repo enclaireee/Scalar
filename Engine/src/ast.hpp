@@ -30,8 +30,14 @@ enum class ExprKind {
     List      // ordered list of ExprPtr (solutions, vectors, ...)
 };
 
+struct UserFuncDef {
+    std::vector<std::string> params;
+    ExprPtr body;
+};
+
 struct EvalContext {
     std::map<std::string, ExprPtr> vars;
+    std::map<std::string, UserFuncDef> funcs;
     bool degMode = false;      // false = rad, true = deg
     std::string imagUnit = "j"; // "j" or "i"
     int precision = 10;
@@ -86,9 +92,10 @@ bool exprEqual(const ExprPtr& a, const ExprPtr& b);
 void collectFreeVars(const ExprPtr& e, std::set<std::string>& out);
 bool dependsOn(const ExprPtr& e, const std::string& var);
 
-// Substitution
+// Substitution & user-defined function expansion
 ExprPtr substitute(const ExprPtr& e, const std::string& var, const ExprPtr& replacement);
 ExprPtr substituteVars(const ExprPtr& e, const std::map<std::string, ExprPtr>& vars);
+ExprPtr expandUserFuncs(const ExprPtr& e, const std::map<std::string, UserFuncDef>& funcs, int maxDepth = 16);
 
 // Fast complex double evaluation (returns false if unbound symbol or non-numeric)
 bool evalComplex(const ExprPtr& e, const EvalContext& ctx, std::complex<double>& out);

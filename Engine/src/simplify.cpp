@@ -31,6 +31,56 @@ static mpq_class mpqPow(const mpq_class& base, long exp) {
     return res;
 }
 
+static bool exactRatLogInt(mpq_class v, mpq_class b, long& outK) {
+    if (v <= 0 || b <= 0 || b == 1) return false;
+    if (v == 1) { outK = 0; return true; }
+    int sign = 1;
+    if (b < 1) { b = mpq_class(1) / b; sign = -sign; }
+    if (v < 1) { v = mpq_class(1) / v; sign = -sign; }
+    mpq_class cur = b;
+    for (long k = 1; k <= 1000; ++k) {
+        if (cur == v) { outK = sign * k; return true; }
+        if (cur > v) break;
+        if (mpz_sizeinbase(cur.get_num().get_mpz_t(), 2) > 4096 ||
+            mpz_sizeinbase(cur.get_den().get_mpz_t(), 2) > 4096) break;
+        cur *= b;
+    }
+    return false;
+}
+
+static bool exactRatLog(const mpq_class& val, const mpq_class& base, mpq_class& outExp) {
+    if (val <= 0 || base <= 0 || base == 1) return false;
+    if (val == 1) { outExp = 0; return true; }
+    long k = 0;
+    if (exactRatLogInt(val, base, k)) {
+        outExp = mpq_class(k);
+        return true;
+    }
+    if (exactRatLogInt(base, val, k) && k != 0) {
+        outExp = mpq_class(1, k);
+        outExp.canonicalize();
+        return true;
+    }
+    // Check rational powers p/q where base = root^q (for small q = 2..8)
+    mpq_class bPos = (base < 1) ? (mpq_class(1) / base) : base;
+    int bSign = (base < 1) ? -1 : 1;
+    for (unsigned long q = 2; q <= 8; ++q) {
+        mpz_class rn, rd;
+        if (mpz_root(rn.get_mpz_t(), bPos.get_num().get_mpz_t(), q) &&
+            mpz_root(rd.get_mpz_t(), bPos.get_den().get_mpz_t(), q)) {
+            mpq_class rootBase(rn, rd);
+            rootBase.canonicalize();
+            long p = 0;
+            if (exactRatLogInt(val, rootBase, p)) {
+                outExp = mpq_class(bSign * p, static_cast<long>(q));
+                outExp.canonicalize();
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // Simplify sqrt(n) for positive integer n: returns (outside, inside) such that sqrt(n) = outside * sqrt(inside)
 static std::pair<mpz_class, mpz_class> simplifySqrtInt(mpz_class n) {
     if (n == 0) return {0, 1};
@@ -305,9 +355,21 @@ static ExprPtr simplifyPow(ExprPtr base, ExprPtr exp, const EvalContext& ctx) {
         }
     }
 
-    // e^(ln(x)) -> x
+    // e^(ln(x)) -> x, 10^(log(x)) -> x, 2^(log2(x)) -> x, b^(log(x, b)) -> x
     if (base->kind == ExprKind::Symbol && base->name == "e" &&
         exp->kind == ExprKind::Func && exp->name == "ln" && exp->args.size() == 1) {
+        return exp->args[0];
+    }
+    if (base->kind == ExprKind::Rational && base->rat == 10 &&
+        exp->kind == ExprKind::Func && (exp->name == "log" || exp->name == "log10") && exp->args.size() == 1) {
+        return exp->args[0];
+    }
+    if (base->kind == ExprKind::Rational && base->rat == 2 &&
+        exp->kind == ExprKind::Func && exp->name == "log2" && exp->args.size() == 1) {
+        return exp->args[0];
+    }
+    if (exp->kind == ExprKind::Func && exp->name == "log" && exp->args.size() == 2 &&
+        exprEqual(base, exp->args[1])) {
         return exp->args[0];
     }
 
@@ -823,18 +885,65 @@ static ExprPtr simplifyFunc(const std::string& f, std::vector<ExprPtr> args, con
         if (args[0]->kind == ExprKind::Func && args[0]->name == "exp" && args[0]->args.size() == 1) {
             return args[0]->args[0];
         }
-        if (args[0]->kind == ExprKind::Pow && args[0]->args[0]->kind == ExprKind::Symbol &&
-            args[0]->args[0]->name == "e") {
-            return args[0]->args[1];
+        if (args[0]->kind == ExprKind::Pow) {
+            if (args[0]->args[0]->kind == ExprKind::Symbol && args[0]->args[0]->name == "e") {
+                return args[0]->args[1];
+            }
+            if (args[0]->args[0]->kind == ExprKind::Func && args[0]->args[0]->name == "exp" &&
+                args[0]->args[0]->args.size() == 1) {
+                return simplifyMul({args[0]->args[1], args[0]->args[0]->args[0]}, ctx);
+            }
         }
     }
     if ((f == "log" || f == "log10") && args.size() == 1) {
         if (args[0]->isOne()) return Expr::makeInt(0);
-        if (args[0]->kind == ExprKind::Rational && args[0]->rat == 10) return Expr::makeInt(1);
+        if (args[0]->kind == ExprKind::Rational) {
+            mpq_class expQ;
+            if (exactRatLog(args[0]->rat, mpq_class(10), expQ)) return Expr::makeRat(expQ);
+        }
+        if (args[0]->kind == ExprKind::Pow && args[0]->args[0]->kind == ExprKind::Rational) {
+            mpq_class baseExp;
+            if (exactRatLog(args[0]->args[0]->rat, mpq_class(10), baseExp)) {
+                return simplifyMul({Expr::makeRat(baseExp), args[0]->args[1]}, ctx);
+            }
+        }
     }
     if (f == "log2" && args.size() == 1) {
         if (args[0]->isOne()) return Expr::makeInt(0);
-        if (args[0]->kind == ExprKind::Rational && args[0]->rat == 2) return Expr::makeInt(1);
+        if (args[0]->kind == ExprKind::Rational) {
+            mpq_class expQ;
+            if (exactRatLog(args[0]->rat, mpq_class(2), expQ)) return Expr::makeRat(expQ);
+        }
+        if (args[0]->kind == ExprKind::Pow && args[0]->args[0]->kind == ExprKind::Rational) {
+            mpq_class baseExp;
+            if (exactRatLog(args[0]->args[0]->rat, mpq_class(2), baseExp)) {
+                return simplifyMul({Expr::makeRat(baseExp), args[0]->args[1]}, ctx);
+            }
+        }
+    }
+    if (f == "log" && args.size() == 2) {
+        const ExprPtr& val = args[0];
+        const ExprPtr& base = args[1];
+        if (base->kind == ExprKind::Symbol && base->name == "e") {
+            return simplifyFunc("ln", {val}, ctx);
+        }
+        if (!base->isZero() && !base->isOne()) {
+            if (val->isOne()) return Expr::makeInt(0);
+            if (exprEqual(val, base)) return Expr::makeInt(1);
+            if (val->kind == ExprKind::Pow) {
+                if (exprEqual(val->args[0], base)) return val->args[1];
+                if (val->args[0]->kind == ExprKind::Rational && base->kind == ExprKind::Rational) {
+                    mpq_class baseExp;
+                    if (exactRatLog(val->args[0]->rat, base->rat, baseExp)) {
+                        return simplifyMul({Expr::makeRat(baseExp), val->args[1]}, ctx);
+                    }
+                }
+            }
+            if (val->kind == ExprKind::Rational && base->kind == ExprKind::Rational) {
+                mpq_class expQ;
+                if (exactRatLog(val->rat, base->rat, expQ)) return Expr::makeRat(expQ);
+            }
+        }
     }
 
     // 10. If all args are Real (or db/db10/arg/phase), evaluate numerically

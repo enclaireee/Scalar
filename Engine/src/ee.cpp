@@ -116,14 +116,24 @@ BodeResult computeBode(const ExprPtr& e, const std::string& var,
     double prevPhase = 0.0;
     bool hasPrev = false;
 
+    const bool isAngularFreqVar = (var == "w" || var == "omega");
+    const bool isHzFreqVar = (var == "f");
+
     for (int i = 0; i < samples; ++i) {
         double t = static_cast<double>(i) / static_cast<double>(samples - 1);
         double f = std::pow(10.0, logMin + t * (logMax - logMin));
         double w = 2.0 * PI * f;
-        std::complex<double> s(0.0, w);
+        std::complex<double> evalPt;
+        if (isAngularFreqVar) {
+            evalPt = std::complex<double>(w, 0.0);
+        } else if (isHzFreqVar) {
+            evalPt = std::complex<double>(f, 0.0);
+        } else {
+            evalPt = std::complex<double>(0.0, w);
+        }
         std::complex<double> H;
-        if (!evalComplexWithVar(e, var, s, ctx, H)) {
-            throw std::runtime_error("Cannot evaluate transfer function numerically at s = j*2*pi*f");
+        if (!evalComplexWithVar(e, var, evalPt, ctx, H)) {
+            throw std::runtime_error("Cannot evaluate transfer function numerically across frequency sweep");
         }
         double mag = std::abs(H);
         double db = (mag > 1e-300) ? (20.0 * std::log10(mag)) : -300.0;
@@ -182,16 +192,67 @@ BodeResult computeBode(const ExprPtr& e, const std::string& var,
     return res;
 }
 
+static bool extractTransferRatFunc(const ExprPtr& e, const std::string& var,
+                                   const EvalContext& ctx, PolyD& num, PolyD& den) {
+    if (!e || e->kind == ExprKind::Equation || e->kind == ExprKind::Matrix || e->kind == ExprKind::List) {
+        return false;
+    }
+    if (var == "w" || var == "omega" || var == "f") {
+        const std::string sName = "__s_pz";
+        ExprPtr sSym = Expr::makeSym(sName);
+        ExprPtr subExpr;
+        if (var == "f") {
+            // s = j*2*pi*f => f = -j*s / (2*pi)
+            subExpr = divExpr(mul(Expr::makeInt(-1), mul(Expr::makeSym("i"), sSym)),
+                              mul(Expr::makeInt(2), Expr::makeSym("pi")));
+        } else {
+            // s = j*w => w = -j*s
+            subExpr = mul(Expr::makeInt(-1), mul(Expr::makeSym("i"), sSym));
+        }
+        ExprPtr transformed = simplify(substitute(e, var, subExpr), ctx);
+        if (exprToRatFuncD(transformed, sName, ctx, num, den)) {
+            return true;
+        }
+        ExprPtr expanded = simplify(expandExpr(transformed, ctx), ctx);
+        return exprToRatFuncD(expanded, sName, ctx, num, den);
+    }
+    return exprToRatFuncD(e, var, ctx, num, den);
+}
+
+ExprPtr toSDomainExpr(const ExprPtr& e, const std::string& var, const EvalContext& ctx) {
+    if (!e || var == "s") return e;
+    ExprPtr sSym = Expr::makeSym("s");
+    if (var == "w" || var == "omega") {
+        ExprPtr subExpr = mul(Expr::makeInt(-1), mul(Expr::makeSym("i"), sSym));
+        return simplify(substitute(e, var, subExpr), ctx);
+    }
+    if (var == "f") {
+        ExprPtr subExpr = divExpr(mul(Expr::makeInt(-1), mul(Expr::makeSym("i"), sSym)),
+                                  mul(Expr::makeInt(2), Expr::makeSym("pi")));
+        return simplify(substitute(e, var, subExpr), ctx);
+    }
+    return simplify(substitute(e, var, sSym), ctx);
+}
+
+bool isFrequencyVar(const std::string& var) {
+    return var == "s" || var == "w" || var == "omega" || var == "f";
+}
+
 PoleZeroResult computePoleZero(const ExprPtr& e, const std::string& var,
                                const EvalContext& ctx) {
     PoleZeroResult res;
     PolyD num, den;
-    if (!exprToRatFuncD(e, var, ctx, num, den)) {
+    if (!extractTransferRatFunc(e, var, ctx, num, den)) {
         throw std::runtime_error("Expression is not a rational transfer function in " + var);
     }
     res.zeros = polyRootsD(num);
     res.poles = polyRootsD(den);
     return res;
+}
+
+bool isRationalTransferFunction(const ExprPtr& e, const std::string& var, const EvalContext& ctx) {
+    PolyD num, den;
+    return extractTransferRatFunc(e, var, ctx, num, den) && den.degree() >= 1;
 }
 
 bool isTransferFunction(const ExprPtr& e, const EvalContext& ctx) {
@@ -200,9 +261,10 @@ bool isTransferFunction(const ExprPtr& e, const EvalContext& ctx) {
     }
     std::set<std::string> fv;
     collectFreeVars(e, fv);
-    if (fv.size() != 1 || fv.count("s") == 0) return false;
-    PolyD num, den;
-    return exprToRatFuncD(e, "s", ctx, num, den) && den.degree() >= 1;
+    if (fv.size() != 1) return false;
+    const std::string& v = *fv.begin();
+    if (!isFrequencyVar(v)) return false;
+    return isRationalTransferFunction(e, v, ctx);
 }
 
 } // namespace scalar

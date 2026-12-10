@@ -1,19 +1,150 @@
 import SwiftUI
 import AppKit
 
+// MARK: - Equatable Helpers (NaN-safe value comparisons)
+
+private func doubleValuesEqual(_ a: Double, _ b: Double) -> Bool {
+    (a.isNaN && b.isNaN) || a == b
+}
+
+private func optionalDoubleEqual(_ lhs: Double?, _ rhs: Double?) -> Bool {
+    switch (lhs, rhs) {
+    case (nil, nil):
+        return true
+    case let (l?, r?):
+        return doubleValuesEqual(l, r)
+    default:
+        return false
+    }
+}
+
+private func doubleArraysEqual(_ lhs: [Double], _ rhs: [Double]) -> Bool {
+    guard lhs.count == rhs.count else { return false }
+    for i in lhs.indices {
+        if !doubleValuesEqual(lhs[i], rhs[i]) { return false }
+    }
+    return true
+}
+
+private func pointArraysEqual(_ lhs: [(x: Double, y: Double)], _ rhs: [(x: Double, y: Double)]) -> Bool {
+    guard lhs.count == rhs.count else { return false }
+    for i in lhs.indices {
+        if !doubleValuesEqual(lhs[i].x, rhs[i].x) || !doubleValuesEqual(lhs[i].y, rhs[i].y) {
+            return false
+        }
+    }
+    return true
+}
+
+private func complexArraysEqual(_ lhs: [(re: Double, im: Double)], _ rhs: [(re: Double, im: Double)]) -> Bool {
+    guard lhs.count == rhs.count else { return false }
+    for i in lhs.indices {
+        if !doubleValuesEqual(lhs[i].re, rhs[i].re) || !doubleValuesEqual(lhs[i].im, rhs[i].im) {
+            return false
+        }
+    }
+    return true
+}
+
+private func optionalRangeEqual(_ lhs: (Double, Double)?, _ rhs: (Double, Double)?) -> Bool {
+    switch (lhs, rhs) {
+    case (nil, nil):
+        return true
+    case let (l?, r?):
+        return doubleValuesEqual(l.0, r.0) && doubleValuesEqual(l.1, r.1)
+    default:
+        return false
+    }
+}
+
 // MARK: - View-Layer Plot Data Models
+
+struct Plot2DSeries: Equatable, Sendable {
+    let id: String
+    let label: String
+    let points: [(x: Double, y: Double)]
+    let colorIndex: Int
+
+    init(id: String, label: String, points: [(x: Double, y: Double)], colorIndex: Int) {
+        self.id = id
+        self.label = label
+        self.points = points
+        self.colorIndex = colorIndex
+    }
+
+    static func == (lhs: Plot2DSeries, rhs: Plot2DSeries) -> Bool {
+        lhs.id == rhs.id &&
+        lhs.label == rhs.label &&
+        lhs.colorIndex == rhs.colorIndex &&
+        pointArraysEqual(lhs.points, rhs.points)
+    }
+}
 
 struct Plot2DData: Equatable, Sendable {
     let points: [(x: Double, y: Double)]
     let roots: [(x: Double, y: Double)]
     let extrema: [(x: Double, y: Double)]
     let label: String
+    let overlays: [Plot2DSeries]
+    let xRange: (Double, Double)?
+
+    init(
+        points: [(x: Double, y: Double)],
+        roots: [(x: Double, y: Double)],
+        extrema: [(x: Double, y: Double)],
+        label: String,
+        overlays: [Plot2DSeries] = [],
+        xRange: (Double, Double)? = nil
+    ) {
+        self.points = points
+        self.roots = roots
+        self.extrema = extrema
+        self.label = label
+        self.overlays = overlays
+        self.xRange = xRange
+    }
 
     static func == (lhs: Plot2DData, rhs: Plot2DData) -> Bool {
         lhs.label == rhs.label &&
-        lhs.points.count == rhs.points.count &&
-        lhs.roots.count == rhs.roots.count &&
-        lhs.extrema.count == rhs.extrema.count
+        lhs.overlays == rhs.overlays &&
+        optionalRangeEqual(lhs.xRange, rhs.xRange) &&
+        pointArraysEqual(lhs.points, rhs.points) &&
+        pointArraysEqual(lhs.roots, rhs.roots) &&
+        pointArraysEqual(lhs.extrema, rhs.extrema)
+    }
+}
+
+struct BodeSeries: Equatable, Sendable {
+    let id: String
+    let label: String
+    let freqs: [Double]
+    let magDb: [Double]
+    let phaseDeg: [Double]
+    let colorIndex: Int
+
+    init(
+        id: String,
+        label: String,
+        freqs: [Double],
+        magDb: [Double],
+        phaseDeg: [Double],
+        colorIndex: Int
+    ) {
+        self.id = id
+        self.label = label
+        self.freqs = freqs
+        self.magDb = magDb
+        self.phaseDeg = phaseDeg
+        self.colorIndex = colorIndex
+    }
+
+    static func == (lhs: BodeSeries, rhs: BodeSeries) -> Bool {
+        lhs.id == rhs.id &&
+        lhs.label == rhs.label &&
+        lhs.colorIndex == rhs.colorIndex &&
+        doubleArraysEqual(lhs.freqs, rhs.freqs) &&
+        doubleArraysEqual(lhs.magDb, rhs.magDb) &&
+        doubleArraysEqual(lhs.phaseDeg, rhs.phaseDeg)
     }
 }
 
@@ -24,14 +155,56 @@ struct BodePlotData: Equatable, Sendable {
     let cutoffHz: Double?
     let gainMarginDb: Double?
     let phaseMarginDeg: Double?
+    let overlays: [BodeSeries]
+    let label: String
+
+    init(
+        freqs: [Double],
+        magDb: [Double],
+        phaseDeg: [Double],
+        cutoffHz: Double? = nil,
+        gainMarginDb: Double? = nil,
+        phaseMarginDeg: Double? = nil,
+        overlays: [BodeSeries] = [],
+        label: String = ""
+    ) {
+        self.freqs = freqs
+        self.magDb = magDb
+        self.phaseDeg = phaseDeg
+        self.cutoffHz = cutoffHz
+        self.gainMarginDb = gainMarginDb
+        self.phaseMarginDeg = phaseMarginDeg
+        self.overlays = overlays
+        self.label = label
+    }
+
+    static func == (lhs: BodePlotData, rhs: BodePlotData) -> Bool {
+        lhs.label == rhs.label &&
+        optionalDoubleEqual(lhs.cutoffHz, rhs.cutoffHz) &&
+        optionalDoubleEqual(lhs.gainMarginDb, rhs.gainMarginDb) &&
+        optionalDoubleEqual(lhs.phaseMarginDeg, rhs.phaseMarginDeg) &&
+        lhs.overlays == rhs.overlays &&
+        doubleArraysEqual(lhs.freqs, rhs.freqs) &&
+        doubleArraysEqual(lhs.magDb, rhs.magDb) &&
+        doubleArraysEqual(lhs.phaseDeg, rhs.phaseDeg)
+    }
 }
 
 struct PoleZeroData: Equatable, Sendable {
     let poles: [(re: Double, im: Double)]
     let zeros: [(re: Double, im: Double)]
 
+    init(
+        poles: [(re: Double, im: Double)],
+        zeros: [(re: Double, im: Double)]
+    ) {
+        self.poles = poles
+        self.zeros = zeros
+    }
+
     static func == (lhs: PoleZeroData, rhs: PoleZeroData) -> Bool {
-        lhs.poles.count == rhs.poles.count && lhs.zeros.count == rhs.zeros.count
+        complexArraysEqual(lhs.poles, rhs.poles) &&
+        complexArraysEqual(lhs.zeros, rhs.zeros)
     }
 }
 
@@ -44,18 +217,90 @@ enum PlotPayload: Equatable, Sendable {
 // MARK: - Interactive 120fps PlotCanvasView (Apple Grapher / Stocks Craft)
 
 /// High-performance native SwiftUI Canvas plotter supporting 2D Cartesian, Bode, and Pole-Zero plots
-/// with smooth drag-pan, scroll-wheel zoom, subtle area gradients, and frosted-glass crosshair readouts.
+/// with smooth drag-pan, scroll-wheel zoom, debounced live range re-sampling, multi-curve overlays,
+/// engineering analysis pills, subtle area gradients, frosted-glass crosshair readouts, and Retina PNG export.
 struct PlotCanvasView: View {
     let payload: PlotPayload
     var compact: Bool = false
+    var plotKey: String = ""
     var onRangeChange: ((Double, Double) -> Void)? = nil
+    var onCopyPNG: (() -> Void)? = nil
+    private var isExporting: Bool = false
 
     @State private var hoverLocation: CGPoint? = nil
     @State private var canvasSize: CGSize = .zero
     @State private var panOffset: CGSize = .zero
     @State private var dragStartOffset: CGSize = .zero
     @State private var zoomScale: CGFloat = 1.0
+    @State private var isDragging: Bool = false
+    @State private var awaitingResample: Bool = false
+    @State private var hasCustomRange: Bool = false
+    @State private var initialRange: (Double, Double)? = nil
+    @State private var lastPayloadRange: (Double, Double)? = nil
+    @State private var rangeDebounceTask: Task<Void, Never>? = nil
+    @State private var copiedPNG: Bool = false
     @Environment(\.colorScheme) private var colorScheme
+
+    private enum PayloadKind: Equatable {
+        case cartesian, bode, poleZero
+    }
+
+    private var payloadKind: PayloadKind {
+        switch payload {
+        case .cartesian: return .cartesian
+        case .bode: return .bode
+        case .poleZero: return .poleZero
+        }
+    }
+
+    private static let overlayPalette: [Color] = [.indigo, .orange, .green, .pink, .purple]
+
+    init(
+        payload: PlotPayload,
+        compact: Bool = false,
+        plotKey: String = "",
+        onRangeChange: ((Double, Double) -> Void)? = nil,
+        onCopyPNG: (() -> Void)? = nil
+    ) {
+        self.payload = payload
+        self.compact = compact
+        self.plotKey = plotKey
+        self.onRangeChange = onRangeChange
+        self.onCopyPNG = onCopyPNG
+        self.isExporting = false
+    }
+
+    private init(exporting payload: PlotPayload) {
+        self.payload = payload
+        self.compact = false
+        self.plotKey = ""
+        self.onRangeChange = nil
+        self.onCopyPNG = nil
+        self.isExporting = true
+    }
+
+    /// Renders a crisp Retina PNG snapshot of the plot (including overlays, legend, and analysis metrics)
+    /// without interactive overlays or AppKit scroll capture views.
+    @MainActor
+    static func renderPNG(
+        payload: PlotPayload,
+        size: CGSize = CGSize(width: 960, height: 560),
+        colorScheme: ColorScheme = .light
+    ) -> Data? {
+        let exportView = PlotCanvasView(exporting: payload)
+            .frame(width: size.width, height: size.height)
+            .environment(\.colorScheme, colorScheme)
+
+        let renderer = ImageRenderer(content: exportView)
+        renderer.proposedSize = ProposedViewSize(size)
+        let screenScale = NSScreen.main?.backingScaleFactor ?? 2.0
+        renderer.scale = max(screenScale, 2.0)
+
+        guard let cgImage = renderer.cgImage else { return nil }
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+        rep.size = size
+        return rep.representation(using: .png, properties: [:])
+    }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -71,13 +316,16 @@ struct PlotCanvasView: View {
                     }
 
                     // Transparent AppKit scroll-wheel interceptor for smooth trackpad/mouse zoom
-                    ScrollWheelOverlay { deltaY in
-                        let factor: CGFloat = deltaY > 0 ? 1.10 : 0.91
-                        zoomScale = min(max(zoomScale * factor, 0.2), 25.0)
+                    if !isExporting {
+                        ScrollWheelOverlay { deltaY in
+                            let factor: CGFloat = deltaY > 0 ? 1.10 : 0.91
+                            zoomScale = min(max(zoomScale * factor, 0.2), 25.0)
+                            scheduleRangeChange()
+                        }
                     }
 
                     // Floating frosted-glass crosshair readout pill (consistent 12pt corner inset inside plot area)
-                    if let readout = computeHoverReadout(in: geo.size) {
+                    if !isExporting, let readout = computeHoverReadout(in: geo.size) {
                         frostedReadoutPill(readout)
                             .padding(.leading, readoutLeadingInset)
                             .padding(.top, 12)
@@ -85,23 +333,36 @@ struct PlotCanvasView: View {
                             .transition(.opacity)
                     }
                 }
-                .onAppear { canvasSize = geo.size }
+                .onAppear {
+                    canvasSize = geo.size
+                    let r = payloadDataRange(for: payload)
+                    if initialRange == nil { initialRange = r }
+                    lastPayloadRange = r
+                }
                 .onChange(of: geo.size) { _, newSize in canvasSize = newSize }
             }
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 2)
                     .onChanged { value in
+                        guard !isExporting else { return }
+                        isDragging = true
+                        rangeDebounceTask?.cancel()
+                        rangeDebounceTask = nil
                         panOffset = CGSize(
                             width: dragStartOffset.width + value.translation.width,
                             height: dragStartOffset.height + value.translation.height
                         )
                     }
                     .onEnded { _ in
+                        guard !isExporting else { return }
+                        isDragging = false
                         dragStartOffset = panOffset
+                        scheduleRangeChange()
                     }
             )
             .onContinuousHover { phase in
+                guard !isExporting else { return }
                 switch phase {
                 case .active(let pt):
                     hoverLocation = pt
@@ -110,26 +371,191 @@ struct PlotCanvasView: View {
                 }
             }
 
+            // Bottom-left whisper-quiet multi-curve legend pill when overlays are present
+            if !legendEntries.isEmpty {
+                overlayLegendPill
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .padding(.leading, readoutLeadingInset)
+                    .padding(.bottom, (compact ? 26 : 30) + 8)
+                    .allowsHitTesting(false)
+            }
+
+            // Bottom-right subtle engineering analysis metrics pills (Bode GM/PM, Pole-Zero stability)
             if !compact {
+                engineeringMetricsOverlay
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(.trailing, 22 + 8)
+                    .padding(.bottom, 30 + 8)
+                    .allowsHitTesting(false)
+            }
+
+            if !compact && !isExporting {
                 zoomControls
                     .padding(12)
             }
         }
         .background(
-            RoundedRectangle(cornerRadius: compact ? 12 : 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(plotSurfaceBackground)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: compact ? 12 : 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(
                     colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07),
                     lineWidth: 0.5
                 )
         )
-        .clipShape(RoundedRectangle(cornerRadius: compact ? 12 : 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onChange(of: plotKey) { _, _ in
+            resetInteractionState(resetCustomRange: true)
+        }
+        .onChange(of: payloadKind) { _, _ in
+            resetInteractionState(resetCustomRange: true)
+        }
+        .onChange(of: payload) { _, newPayload in
+            handlePayloadUpdate(newPayload)
+        }
+        .onDisappear {
+            rangeDebounceTask?.cancel()
+            rangeDebounceTask = nil
+        }
     }
 
+    // MARK: - Live Re-Sampling & State Reset
+
+    private func resetInteractionState(resetCustomRange: Bool) {
+        rangeDebounceTask?.cancel()
+        rangeDebounceTask = nil
+        panOffset = .zero
+        dragStartOffset = .zero
+        zoomScale = 1.0
+        isDragging = false
+        awaitingResample = false
+        if resetCustomRange {
+            hasCustomRange = false
+            let r = payloadDataRange(for: payload)
+            initialRange = r
+            lastPayloadRange = r
+        }
+    }
+
+    private func handlePayloadUpdate(_ newPayload: PlotPayload) {
+        let newRange = payloadDataRange(for: newPayload)
+        if initialRange == nil {
+            initialRange = newRange
+        }
+
+        let rangeChanged: Bool = {
+            guard let old = lastPayloadRange, let new = newRange else { return false }
+            let span = max(abs(old.1 - old.0), 1e-12)
+            return abs(new.0 - old.0) > span * 1e-4 || abs(new.1 - old.1) > span * 1e-4
+        }()
+        lastPayloadRange = newRange
+
+        if awaitingResample || (onRangeChange != nil && rangeChanged) || (plotKey.isEmpty && onRangeChange == nil) {
+            awaitingResample = false
+            if !isDragging {
+                panOffset = .zero
+                dragStartOffset = .zero
+                zoomScale = 1.0
+            }
+        }
+    }
+
+    private func scheduleRangeChange() {
+        guard onRangeChange != nil, !isExporting else { return }
+        switch payload {
+        case .cartesian, .bode:
+            break
+        case .poleZero:
+            return
+        }
+
+        rangeDebounceTask?.cancel()
+        rangeDebounceTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, !isDragging else { return }
+            emitVisibleRange()
+        }
+    }
+
+    @MainActor
+    private func emitVisibleRange() {
+        guard let onRangeChange, canvasSize.width > 40, canvasSize.height > 40 else { return }
+        switch payload {
+        case .cartesian(let data):
+            let b = cartesianBounds(data: data, size: canvasSize)
+            guard b.xMin.isFinite, b.xMax.isFinite, b.xMax - b.xMin > 1e-12 else { return }
+            awaitingResample = true
+            hasCustomRange = true
+            onRangeChange(b.xMin, b.xMax)
+
+        case .bode(let data):
+            let b = bodeBounds(data: data, size: canvasSize)
+            let fMin = max(1e-9, pow(10.0, b.logMin))
+            let fMax = min(1e15, pow(10.0, b.logMax))
+            guard fMin.isFinite, fMax.isFinite, fMax > fMin * 1.01 else { return }
+            awaitingResample = true
+            hasCustomRange = true
+            onRangeChange(fMin, fMax)
+
+        case .poleZero:
+            break
+        }
+    }
+
+    private func payloadDataRange(for payload: PlotPayload) -> (Double, Double)? {
+        switch payload {
+        case .cartesian(let data):
+            if let xr = data.xRange, xr.0.isFinite, xr.1.isFinite, xr.1 > xr.0 {
+                return xr
+            }
+            var minX = Double.infinity
+            var maxX = -Double.infinity
+            for pt in data.points where pt.x.isFinite && pt.y.isFinite {
+                minX = min(minX, pt.x)
+                maxX = max(maxX, pt.x)
+            }
+            for s in data.overlays {
+                for pt in s.points where pt.x.isFinite && pt.y.isFinite {
+                    minX = min(minX, pt.x)
+                    maxX = max(maxX, pt.x)
+                }
+            }
+            if minX.isFinite, maxX.isFinite, maxX > minX {
+                return (minX, maxX)
+            }
+            return nil
+
+        case .bode(let data):
+            var minF = Double.infinity
+            var maxF = -Double.infinity
+            for f in data.freqs where f.isFinite && f > 0 {
+                minF = min(minF, f)
+                maxF = max(maxF, f)
+            }
+            for s in data.overlays {
+                for f in s.freqs where f.isFinite && f > 0 {
+                    minF = min(minF, f)
+                    maxF = max(maxF, f)
+                }
+            }
+            if minF.isFinite, maxF.isFinite, maxF > minF {
+                return (minF, maxF)
+            }
+            return nil
+
+        case .poleZero:
+            return nil
+        }
+    }
+
+    // MARK: - Surface & Styling Helpers
+
     private var plotSurfaceBackground: Color {
+        if isExporting {
+            return colorScheme == .dark ? Color(white: 0.11) : Color.white
+        }
         if compact {
             return colorScheme == .dark ? Color.black.opacity(0.14) : Color.white.opacity(0.24)
         }
@@ -149,19 +575,193 @@ struct PlotCanvasView: View {
         }
     }
 
+    private func overlayColor(for index: Int) -> Color {
+        let count = Self.overlayPalette.count
+        let safeIdx = ((index % count) + count) % count
+        return Self.overlayPalette[safeIdx]
+    }
+
+    @ViewBuilder
+    private func frostedPillSurface<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        if isExporting {
+            content()
+                .background(
+                    Capsule()
+                        .fill(colorScheme == .dark ? Color(white: 0.16).opacity(0.92) : Color.white.opacity(0.92))
+                )
+                .overlay(
+                    Capsule()
+                        .strokeBorder(
+                            colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.10),
+                            lineWidth: 0.5
+                        )
+                )
+        } else {
+            content()
+                .scalarGlassCapsule(interactive: false)
+        }
+    }
+
     private func frostedReadoutPill(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 11, weight: .medium))
-            .monospacedDigit()
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 10)
-            .frame(height: 26)
-            .scalarGlassCapsule(interactive: false)
+        frostedPillSurface {
+            Text(text)
+                .font(.system(size: 11, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+        }
     }
 
     private var glassInk: Color {
         colorScheme == .dark ? Color.white.opacity(0.90) : Color.black.opacity(0.82)
     }
+
+    // MARK: - Multi-Curve Legend & Engineering Metrics Overlays
+
+    private struct LegendEntry: Identifiable {
+        let id: String
+        let label: String
+        let color: Color
+    }
+
+    private var legendEntries: [LegendEntry] {
+        switch payload {
+        case .cartesian(let data):
+            guard !data.overlays.isEmpty else { return [] }
+            let primaryLabel = data.label.isEmpty ? "Primary" : data.label
+            var items = [LegendEntry(id: "__primary__", label: primaryLabel, color: .accentColor)]
+            items.append(contentsOf: data.overlays.map {
+                LegendEntry(id: $0.id, label: $0.label, color: overlayColor(for: $0.colorIndex))
+            })
+            return items
+
+        case .bode(let data):
+            guard !data.overlays.isEmpty else { return [] }
+            let primaryLabel = data.label.isEmpty ? "Primary" : data.label
+            var items = [LegendEntry(id: "__primary__", label: primaryLabel, color: .accentColor)]
+            items.append(contentsOf: data.overlays.map {
+                LegendEntry(id: $0.id, label: $0.label, color: overlayColor(for: $0.colorIndex))
+            })
+            return items
+
+        case .poleZero:
+            return []
+        }
+    }
+
+    private var overlayLegendPill: some View {
+        frostedPillSurface {
+            HStack(spacing: 10) {
+                ForEach(Array(legendEntries.prefix(5))) { entry in
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(entry.color)
+                            .frame(width: 6, height: 6)
+                        Text(entry.label)
+                            .font(.system(size: compact ? 9.5 : 10, weight: .medium))
+                            .foregroundStyle(.primary.opacity(0.88))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: compact ? 72 : 96, alignment: .leading)
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: compact ? 22 : 24)
+        }
+    }
+
+    @ViewBuilder
+    private var engineeringMetricsOverlay: some View {
+        switch payload {
+        case .cartesian:
+            EmptyView()
+
+        case .bode(let data):
+            let validGM: Double? = data.gainMarginDb.flatMap { $0.isFinite ? $0 : nil }
+            let validPM: Double? = data.phaseMarginDeg.flatMap { $0.isFinite ? $0 : nil }
+            if validGM != nil || validPM != nil {
+                HStack(spacing: 6) {
+                    if let gm = validGM {
+                        frostedPillSurface {
+                            HStack(spacing: 4) {
+                                Text("GM")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                Text(String(format: "%.1f dB", gm))
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(gm < 0 ? Color.red : Color.primary)
+                            }
+                            .padding(.horizontal, 9)
+                            .frame(height: 24)
+                        }
+                    }
+                    if let pm = validPM {
+                        frostedPillSurface {
+                            HStack(spacing: 4) {
+                                Text("PM")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                Text(String(format: "%.1f°", pm))
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(pm < 0 ? Color.red : (pm < 30 ? Color.orange : Color.primary))
+                            }
+                            .padding(.horizontal, 9)
+                            .frame(height: 24)
+                        }
+                    }
+                }
+            }
+
+        case .poleZero(let data):
+            HStack(spacing: 6) {
+                if let stability = poleZeroStability(data) {
+                    frostedPillSurface {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(stability.color)
+                                .frame(width: 6, height: 6)
+                            Text(stability.label)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(stability.color)
+                        }
+                        .padding(.horizontal, 9)
+                        .frame(height: 24)
+                    }
+                }
+                frostedPillSurface {
+                    HStack(spacing: 5) {
+                        Text("\(data.poles.count)P")
+                            .foregroundStyle(.red.opacity(0.88))
+                        Text("·")
+                            .foregroundStyle(.tertiary)
+                        Text("\(data.zeros.count)Z")
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .padding(.horizontal, 9)
+                    .frame(height: 24)
+                }
+            }
+        }
+    }
+
+    private func poleZeroStability(_ data: PoleZeroData) -> (label: String, color: Color)? {
+        guard !data.poles.isEmpty else { return nil }
+        if data.poles.contains(where: { $0.re > 1e-9 }) {
+            return ("Unstable", .red)
+        }
+        if data.poles.contains(where: { abs($0.re) <= 1e-9 }) {
+            return ("Marginal", .orange)
+        }
+        return ("BIBO Stable", .green)
+    }
+
+    // MARK: - Floating Zoom & Export Controls
 
     private var zoomControls: some View {
         ScalarGlassContainer(spacing: 4) {
@@ -170,6 +770,7 @@ struct PlotCanvasView: View {
                     withAnimation(.snappy(duration: 0.16, extraBounce: 0.0)) {
                         zoomScale = min(zoomScale * 1.25, 25.0)
                     }
+                    scheduleRangeChange()
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 10.5, weight: .semibold))
@@ -186,6 +787,7 @@ struct PlotCanvasView: View {
                     withAnimation(.snappy(duration: 0.16, extraBounce: 0.0)) {
                         zoomScale = max(zoomScale / 1.25, 0.2)
                     }
+                    scheduleRangeChange()
                 } label: {
                     Image(systemName: "minus")
                         .font(.system(size: 10.5, weight: .semibold))
@@ -195,15 +797,26 @@ struct PlotCanvasView: View {
                 .buttonStyle(.plain)
                 .help("Zoom Out")
 
-                if zoomScale != 1.0 || panOffset != .zero {
+                if zoomScale != 1.0 || panOffset != .zero || hasCustomRange {
                     HairlineDivider(axis: .vertical)
                         .frame(height: 12)
 
                     Button {
-                        withAnimation(.smooth(duration: 0.22)) {
+                        rangeDebounceTask?.cancel()
+                        rangeDebounceTask = nil
+                        if let onRangeChange, hasCustomRange, let initial = initialRange {
+                            hasCustomRange = false
                             zoomScale = 1.0
                             panOffset = .zero
                             dragStartOffset = .zero
+                            awaitingResample = true
+                            onRangeChange(initial.0, initial.1)
+                        } else {
+                            withAnimation(.smooth(duration: 0.22)) {
+                                zoomScale = 1.0
+                                panOffset = .zero
+                                dragStartOffset = .zero
+                            }
                         }
                     } label: {
                         Image(systemName: "arrow.counterclockwise")
@@ -214,6 +827,32 @@ struct PlotCanvasView: View {
                     .buttonStyle(.plain)
                     .help("Reset Zoom & Pan")
                     .transition(.opacity)
+                }
+
+                if let onCopyPNG {
+                    HairlineDivider(axis: .vertical)
+                        .frame(height: 12)
+
+                    Button {
+                        onCopyPNG()
+                        withAnimation(.snappy(duration: 0.18, extraBounce: 0.0)) {
+                            copiedPNG = true
+                        }
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(1150))
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                copiedPNG = false
+                            }
+                        }
+                    } label: {
+                        Image(systemName: copiedPNG ? "checkmark" : "photo")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(copiedPNG ? Color.green : glassInk)
+                            .frame(width: 26, height: 24)
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Copy Plot as PNG")
                 }
             }
             .padding(.horizontal, 3)
@@ -289,9 +928,22 @@ struct PlotCanvasView: View {
         )
 
         let finite = data.points.filter { $0.x.isFinite && $0.y.isFinite }
-        let rawXMin = finite.map(\.x).min() ?? -10
-        let rawXMax = finite.map(\.x).max() ?? 10
-        let ys = finite.map(\.y).sorted()
+        var allFinite = finite
+        for overlay in data.overlays {
+            allFinite.append(contentsOf: overlay.points.filter { $0.x.isFinite && $0.y.isFinite })
+        }
+
+        let rawXMin: Double
+        let rawXMax: Double
+        if let xr = data.xRange, xr.0.isFinite, xr.1.isFinite, xr.1 > xr.0 {
+            rawXMin = xr.0
+            rawXMax = xr.1
+        } else {
+            rawXMin = allFinite.map(\.x).min() ?? -10
+            rawXMax = allFinite.map(\.x).max() ?? 10
+        }
+
+        let ys = allFinite.map(\.y).sorted()
         let rawYMin: Double
         let rawYMax: Double
         if ys.count >= 10 {
@@ -323,6 +975,81 @@ struct PlotCanvasView: View {
             xMax: xMid + xSpan * 0.5 + dxShift,
             yMin: yMid - ySpan * 0.5 + dyShift,
             yMax: yMid + ySpan * 0.5 + dyShift
+        )
+    }
+
+    private func strokeCartesianSeries(
+        points: [(x: Double, y: Double)],
+        in layer: inout GraphicsContext,
+        plotRect: CGRect,
+        mapX: (Double) -> CGFloat,
+        mapY: (Double) -> CGFloat,
+        color: Color,
+        lineWidth: CGFloat,
+        fillArea: Bool
+    ) {
+        var curve = Path()
+        var areaSegments: [[CGPoint]] = []
+        var currentSegment: [CGPoint] = []
+        var penDown = false
+        var prevY: CGFloat = 0
+
+        for pt in points {
+            guard pt.x.isFinite && pt.y.isFinite else {
+                if fillArea && currentSegment.count >= 2 { areaSegments.append(currentSegment) }
+                currentSegment = []
+                penDown = false
+                continue
+            }
+            let px = mapX(pt.x)
+            let py = mapY(pt.y)
+            if penDown && abs(py - prevY) > plotRect.height * 1.4 {
+                if fillArea && currentSegment.count >= 2 { areaSegments.append(currentSegment) }
+                currentSegment = []
+                penDown = false
+            }
+            let cgPt = CGPoint(x: px, y: py)
+            if !penDown {
+                curve.move(to: cgPt)
+                penDown = true
+            } else {
+                curve.addLine(to: cgPt)
+            }
+            if fillArea {
+                currentSegment.append(cgPt)
+            }
+            prevY = py
+        }
+        if fillArea && currentSegment.count >= 2 { areaSegments.append(currentSegment) }
+
+        if fillArea {
+            let areaGradient = Gradient(colors: [
+                color.opacity(colorScheme == .dark ? 0.18 : 0.13),
+                color.opacity(0.0)
+            ])
+            for seg in areaSegments {
+                var fillPath = Path()
+                fillPath.move(to: CGPoint(x: seg.first!.x, y: plotRect.maxY))
+                for p in seg {
+                    fillPath.addLine(to: p)
+                }
+                fillPath.addLine(to: CGPoint(x: seg.last!.x, y: plotRect.maxY))
+                fillPath.closeSubpath()
+                layer.fill(
+                    fillPath,
+                    with: .linearGradient(
+                        areaGradient,
+                        startPoint: CGPoint(x: plotRect.midX, y: plotRect.minY),
+                        endPoint: CGPoint(x: plotRect.midX, y: plotRect.maxY)
+                    )
+                )
+            }
+        }
+
+        layer.stroke(
+            curve,
+            with: .color(color),
+            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
         )
     }
 
@@ -391,69 +1118,34 @@ struct PlotCanvasView: View {
                 context.stroke(axis, with: .color(axisColor), lineWidth: 1.0)
             }
 
-            // Clipped curve + subtle Stocks-style vertical area gradient + markers
+            // Clipped overlay curves + primary curve + subtle Stocks-style area gradient + markers
             context.drawLayer { layer in
                 layer.clip(to: Path(plotRect))
 
-                var curve = Path()
-                var areaSegments: [[CGPoint]] = []
-                var currentSegment: [CGPoint] = []
-                var penDown = false
-                var prevY: CGFloat = 0
-
-                for pt in data.points {
-                    guard pt.x.isFinite && pt.y.isFinite else {
-                        if currentSegment.count >= 2 { areaSegments.append(currentSegment) }
-                        currentSegment = []
-                        penDown = false
-                        continue
-                    }
-                    let px = mapX(pt.x)
-                    let py = mapY(pt.y)
-                    if penDown && abs(py - prevY) > plotRect.height * 1.4 {
-                        if currentSegment.count >= 2 { areaSegments.append(currentSegment) }
-                        currentSegment = []
-                        penDown = false
-                    }
-                    let cgPt = CGPoint(x: px, y: py)
-                    if !penDown {
-                        curve.move(to: cgPt)
-                        penDown = true
-                    } else {
-                        curve.addLine(to: cgPt)
-                    }
-                    currentSegment.append(cgPt)
-                    prevY = py
-                }
-                if currentSegment.count >= 2 { areaSegments.append(currentSegment) }
-
-                // Subtle vertical area fill toward bottom of plot
-                let areaGradient = Gradient(colors: [
-                    Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.13),
-                    Color.accentColor.opacity(0.0)
-                ])
-                for seg in areaSegments {
-                    var fillPath = Path()
-                    fillPath.move(to: CGPoint(x: seg.first!.x, y: plotRect.maxY))
-                    for p in seg {
-                        fillPath.addLine(to: p)
-                    }
-                    fillPath.addLine(to: CGPoint(x: seg.last!.x, y: plotRect.maxY))
-                    fillPath.closeSubpath()
-                    layer.fill(
-                        fillPath,
-                        with: .linearGradient(
-                            areaGradient,
-                            startPoint: CGPoint(x: plotRect.midX, y: plotRect.minY),
-                            endPoint: CGPoint(x: plotRect.midX, y: plotRect.maxY)
-                        )
+                // Overlay curves (drawn cleanly behind primary curve, without area fill)
+                for overlay in data.overlays {
+                    strokeCartesianSeries(
+                        points: overlay.points,
+                        in: &layer,
+                        plotRect: plotRect,
+                        mapX: mapX,
+                        mapY: mapY,
+                        color: overlayColor(for: overlay.colorIndex).opacity(0.88),
+                        lineWidth: 1.65,
+                        fillArea: false
                     )
                 }
 
-                layer.stroke(
-                    curve,
-                    with: .color(Color.accentColor),
-                    style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round)
+                // Primary curve + subtle vertical area fill
+                strokeCartesianSeries(
+                    points: data.points,
+                    in: &layer,
+                    plotRect: plotRect,
+                    mapX: mapX,
+                    mapY: mapY,
+                    color: .accentColor,
+                    lineWidth: 2.0,
+                    fillArea: true
                 )
 
                 // Roots (crisp semantic orange dots)
@@ -474,7 +1166,7 @@ struct PlotCanvasView: View {
             }
 
             // Hover crosshair + snapped dot (readout rendered as frosted SwiftUI pill overlay)
-            if let hover = hoverLocation, plotRect.contains(hover), !b.finite.isEmpty {
+            if !isExporting, let hover = hoverLocation, plotRect.contains(hover), !b.finite.isEmpty {
                 let hoverXVal = b.xMin + Double((hover.x - plotRect.minX) / plotRect.width) * (b.xMax - b.xMin)
                 if let nearest = b.finite.min(by: { abs($0.x - hoverXVal) < abs($1.x - hoverXVal) }) {
                     let sx = mapX(nearest.x)
@@ -525,19 +1217,30 @@ struct PlotCanvasView: View {
 
         let count = min(data.freqs.count, data.magDb.count, data.phaseDeg.count)
         let logFreqs = count > 0 ? data.freqs.prefix(count).map { log10(max($0, 1e-12)) } : []
-        let rawLogMin = logFreqs.min() ?? 0
-        let rawLogMax = logFreqs.max() ?? 6
+
+        var allLogFreqs = logFreqs
+        var allFiniteMag = Array(data.magDb.prefix(count).filter(\.isFinite))
+        var allFinitePhase = Array(data.phaseDeg.prefix(count).filter(\.isFinite))
+
+        for overlay in data.overlays {
+            let oCount = min(overlay.freqs.count, overlay.magDb.count, overlay.phaseDeg.count)
+            guard oCount > 0 else { continue }
+            allLogFreqs.append(contentsOf: overlay.freqs.prefix(oCount).map { log10(max($0, 1e-12)) })
+            allFiniteMag.append(contentsOf: overlay.magDb.prefix(oCount).filter(\.isFinite))
+            allFinitePhase.append(contentsOf: overlay.phaseDeg.prefix(oCount).filter(\.isFinite))
+        }
+
+        let rawLogMin = allLogFreqs.min() ?? 0
+        let rawLogMax = allLogFreqs.max() ?? 6
         let logSpan = max(rawLogMax - rawLogMin, 1.0) / Double(zoomScale)
         let logMid = (rawLogMin + rawLogMax) * 0.5
         let logShift = -Double(panOffset.width / magRect.width) * logSpan
 
-        let finiteMag = data.magDb.prefix(count).filter(\.isFinite)
-        let magMin = floor(((finiteMag.min() ?? -60) - 6) / 10) * 10
-        let magMax = ceil(((finiteMag.max() ?? 10) + 6) / 10) * 10
+        let magMin = floor(((allFiniteMag.min() ?? -60) - 6) / 10) * 10
+        let magMax = ceil(((allFiniteMag.max() ?? 10) + 6) / 10) * 10
 
-        let finitePhase = data.phaseDeg.prefix(count).filter(\.isFinite)
-        let phaseMin = min(-180, floor(((finitePhase.min() ?? -180) - 10) / 45) * 45)
-        let phaseMax = max(0, ceil(((finitePhase.max() ?? 0) + 10) / 45) * 45)
+        let phaseMin = min(-180, floor(((allFinitePhase.min() ?? -180) - 10) / 45) * 45)
+        let phaseMax = max(0, ceil(((allFinitePhase.max() ?? 0) + 10) / 45) * 45)
 
         return BodeBounds(
             magRect: magRect,
@@ -556,7 +1259,8 @@ struct PlotCanvasView: View {
     private func bodeCanvas(_ data: BodePlotData) -> some View {
         Canvas { context, size in
             let b = bodeBounds(data: data, size: size)
-            guard b.count >= 2 else { return }
+            let hasAnyOverlay = data.overlays.contains { min($0.freqs.count, $0.magDb.count, $0.phaseDeg.count) >= 2 }
+            guard b.count >= 2 || hasAnyOverlay else { return }
 
             let magRect = b.magRect
             let phaseRect = b.phaseRect
@@ -576,31 +1280,33 @@ struct PlotCanvasView: View {
             let labelColor = Color.secondary.opacity(0.75)
 
             // Log frequency gridlines across both subplots
-            let startDec = Int(floor(b.logMin))
-            let endDec = Int(ceil(b.logMax))
+            let startDec = max(-12, Int(floor(b.logMin)))
+            let endDec = min(18, Int(ceil(b.logMax)))
             var lastFreqLabelX: CGFloat = -.greatestFiniteMagnitude
-            for dec in startDec...endDec {
-                for mult in 1...9 {
-                    let lf = Double(dec) + log10(Double(mult))
-                    guard lf >= b.logMin && lf <= b.logMax else { continue }
-                    let px = mapLogX(lf)
-                    let col = mult == 1 ? gridMajor : gridMinor
-                    for r in [magRect, phaseRect] {
-                        var line = Path()
-                        line.move(to: CGPoint(x: px, y: r.minY))
-                        line.addLine(to: CGPoint(x: px, y: r.maxY))
-                        context.stroke(line, with: .color(col), lineWidth: 0.5)
-                    }
-                    if mult == 1 {
-                        let clampedX = min(max(px, phaseRect.minX + 12), size.width - 18)
-                        if clampedX - lastFreqLabelX >= 36 {
-                            let fVal = pow(10.0, Double(dec))
-                            let lbl = Text(formatFreqTick(fVal))
-                                .font(.system(size: 9))
-                                .monospacedDigit()
-                                .foregroundStyle(labelColor)
-                            context.draw(lbl, at: CGPoint(x: clampedX, y: phaseRect.maxY + 13), anchor: .center)
-                            lastFreqLabelX = clampedX
+            if startDec <= endDec {
+                for dec in startDec...endDec {
+                    for mult in 1...9 {
+                        let lf = Double(dec) + log10(Double(mult))
+                        guard lf >= b.logMin && lf <= b.logMax else { continue }
+                        let px = mapLogX(lf)
+                        let col = mult == 1 ? gridMajor : gridMinor
+                        for r in [magRect, phaseRect] {
+                            var line = Path()
+                            line.move(to: CGPoint(x: px, y: r.minY))
+                            line.addLine(to: CGPoint(x: px, y: r.maxY))
+                            context.stroke(line, with: .color(col), lineWidth: 0.5)
+                        }
+                        if mult == 1 {
+                            let clampedX = min(max(px, phaseRect.minX + 12), size.width - 18)
+                            if clampedX - lastFreqLabelX >= 36 {
+                                let fVal = pow(10.0, Double(dec))
+                                let lbl = Text(formatFreqTick(fVal))
+                                    .font(.system(size: 9))
+                                    .monospacedDigit()
+                                    .foregroundStyle(labelColor)
+                                context.draw(lbl, at: CGPoint(x: clampedX, y: phaseRect.maxY + 13), anchor: .center)
+                                lastFreqLabelX = clampedX
+                            }
                         }
                     }
                 }
@@ -656,7 +1362,8 @@ struct PlotCanvasView: View {
 
                     // Place cutoff label in the open half of magRect (away from the curve and zoom controls)
                     let curveYAtFc: CGFloat = {
-                        if let idx = (0..<b.count).min(by: { abs(b.logFreqs[$0] - lfc) < abs(b.logFreqs[$1] - lfc) }),
+                        if b.count > 0,
+                           let idx = (0..<b.count).min(by: { abs(b.logFreqs[$0] - lfc) < abs(b.logFreqs[$1] - lfc) }),
                            data.magDb[idx].isFinite {
                             return mapMagY(data.magDb[idx])
                         }
@@ -676,7 +1383,8 @@ struct PlotCanvasView: View {
                     let pillW = textSize.width + 10
                     let pillH = textSize.height + 4
 
-                    let nearRightEdge = px + 8 + pillW > magRect.maxX - (compact ? 6 : 96)
+                    let rightMargin: CGFloat = compact ? 6 : 136
+                    let nearRightEdge = px + 8 + pillW > magRect.maxX - rightMargin
                     let pillX: CGFloat
                     if nearRightEdge {
                         pillX = max(magRect.minX + 6, px - 8 - pillW)
@@ -692,53 +1400,97 @@ struct PlotCanvasView: View {
                 }
             }
 
-            // Draw magnitude curve + subtle area fill
+            // Draw magnitude curves (overlays behind primary + subtle area fill)
             context.drawLayer { layer in
                 layer.clip(to: Path(magRect))
-                var path = Path()
-                var pts: [CGPoint] = []
-                var started = false
-                for i in 0..<b.count {
-                    let db = data.magDb[i]
-                    guard db.isFinite else { started = false; continue }
-                    let pt = CGPoint(x: mapLogX(b.logFreqs[i]), y: mapMagY(db))
-                    if !started { path.move(to: pt); started = true } else { path.addLine(to: pt) }
-                    pts.append(pt)
-                }
-                if pts.count >= 2 {
-                    var fillPath = Path()
-                    fillPath.move(to: CGPoint(x: pts.first!.x, y: magRect.maxY))
-                    for p in pts { fillPath.addLine(to: p) }
-                    fillPath.addLine(to: CGPoint(x: pts.last!.x, y: magRect.maxY))
-                    fillPath.closeSubpath()
-                    let grad = Gradient(colors: [
-                        Color.accentColor.opacity(colorScheme == .dark ? 0.16 : 0.11),
-                        Color.accentColor.opacity(0.0)
-                    ])
-                    layer.fill(
-                        fillPath,
-                        with: .linearGradient(
-                            grad,
-                            startPoint: CGPoint(x: magRect.midX, y: magRect.minY),
-                            endPoint: CGPoint(x: magRect.midX, y: magRect.maxY)
-                        )
+
+                for overlay in data.overlays {
+                    let oCount = min(overlay.freqs.count, overlay.magDb.count)
+                    guard oCount >= 2 else { continue }
+                    var oPath = Path()
+                    var started = false
+                    for i in 0..<oCount {
+                        let f = overlay.freqs[i]
+                        let db = overlay.magDb[i]
+                        guard f.isFinite && f > 0 && db.isFinite else { started = false; continue }
+                        let pt = CGPoint(x: mapLogX(log10(max(f, 1e-12))), y: mapMagY(db))
+                        if !started { oPath.move(to: pt); started = true } else { oPath.addLine(to: pt) }
+                    }
+                    layer.stroke(
+                        oPath,
+                        with: .color(overlayColor(for: overlay.colorIndex).opacity(0.88)),
+                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
                     )
                 }
-                layer.stroke(path, with: .color(.accentColor), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+
+                if b.count >= 2 {
+                    var path = Path()
+                    var pts: [CGPoint] = []
+                    var started = false
+                    for i in 0..<b.count {
+                        let db = data.magDb[i]
+                        guard db.isFinite else { started = false; continue }
+                        let pt = CGPoint(x: mapLogX(b.logFreqs[i]), y: mapMagY(db))
+                        if !started { path.move(to: pt); started = true } else { path.addLine(to: pt) }
+                        pts.append(pt)
+                    }
+                    if pts.count >= 2 {
+                        var fillPath = Path()
+                        fillPath.move(to: CGPoint(x: pts.first!.x, y: magRect.maxY))
+                        for p in pts { fillPath.addLine(to: p) }
+                        fillPath.addLine(to: CGPoint(x: pts.last!.x, y: magRect.maxY))
+                        fillPath.closeSubpath()
+                        let grad = Gradient(colors: [
+                            Color.accentColor.opacity(colorScheme == .dark ? 0.16 : 0.11),
+                            Color.accentColor.opacity(0.0)
+                        ])
+                        layer.fill(
+                            fillPath,
+                            with: .linearGradient(
+                                grad,
+                                startPoint: CGPoint(x: magRect.midX, y: magRect.minY),
+                                endPoint: CGPoint(x: magRect.midX, y: magRect.maxY)
+                            )
+                        )
+                    }
+                    layer.stroke(path, with: .color(.accentColor), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                }
             }
 
-            // Draw phase curve
+            // Draw phase curves (overlays behind primary)
             context.drawLayer { layer in
                 layer.clip(to: Path(phaseRect))
-                var path = Path()
-                var started = false
-                for i in 0..<b.count {
-                    let deg = data.phaseDeg[i]
-                    guard deg.isFinite else { started = false; continue }
-                    let pt = CGPoint(x: mapLogX(b.logFreqs[i]), y: mapPhaseY(deg))
-                    if !started { path.move(to: pt); started = true } else { path.addLine(to: pt) }
+
+                for overlay in data.overlays {
+                    let oCount = min(overlay.freqs.count, overlay.phaseDeg.count)
+                    guard oCount >= 2 else { continue }
+                    var oPath = Path()
+                    var started = false
+                    for i in 0..<oCount {
+                        let f = overlay.freqs[i]
+                        let deg = overlay.phaseDeg[i]
+                        guard f.isFinite && f > 0 && deg.isFinite else { started = false; continue }
+                        let pt = CGPoint(x: mapLogX(log10(max(f, 1e-12))), y: mapPhaseY(deg))
+                        if !started { oPath.move(to: pt); started = true } else { oPath.addLine(to: pt) }
+                    }
+                    layer.stroke(
+                        oPath,
+                        with: .color(overlayColor(for: overlay.colorIndex).opacity(0.82)),
+                        style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
+                    )
                 }
-                layer.stroke(path, with: .color(.teal), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+
+                if b.count >= 2 {
+                    var path = Path()
+                    var started = false
+                    for i in 0..<b.count {
+                        let deg = data.phaseDeg[i]
+                        guard deg.isFinite else { started = false; continue }
+                        let pt = CGPoint(x: mapLogX(b.logFreqs[i]), y: mapPhaseY(deg))
+                        if !started { path.move(to: pt); started = true } else { path.addLine(to: pt) }
+                    }
+                    layer.stroke(path, with: .color(.teal), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                }
             }
 
             // Crisp 0.5pt subplot frames
@@ -747,7 +1499,7 @@ struct PlotCanvasView: View {
             context.stroke(Path(phaseRect), with: .color(frameColor), lineWidth: 0.5)
 
             // Synced hover crosshair
-            if let hover = hoverLocation, hover.x >= magRect.minX && hover.x <= magRect.maxX {
+            if !isExporting, b.count >= 2, let hover = hoverLocation, hover.x >= magRect.minX && hover.x <= magRect.maxX {
                 let targetLogF = b.logMin + Double((hover.x - magRect.minX) / magRect.width) * (b.logMax - b.logMin)
                 if let idx = (0..<b.count).min(by: { abs(b.logFreqs[$0] - targetLogF) < abs(b.logFreqs[$1] - targetLogF) }) {
                     let sx = mapLogX(b.logFreqs[idx])

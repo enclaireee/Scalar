@@ -3,11 +3,9 @@ import QuartzCore
 import SwiftUI
 
 /// Non-activating transparent borderless floating NSPanel that appears instantaneously over
-/// full-screen apps and all macOS Spaces.
-/// Quick Mode uses authentic Apple Liquid Glass (`NSGlassEffectView` with `.regular` style +
-/// adaptive legibility tint and content properly hosted inside `contentView`);
-/// Expanded Mode transitions smoothly to a calm, high-legibility native macOS window surface
-/// (`NSVisualEffectView`) topped with floating SwiftUI Liquid Glass toolbar islands.
+/// full-screen apps and all macOS Spaces for Scalar's Quick Mode Spotlight bar.
+/// Uses authentic Apple Liquid Glass (`NSGlassEffectView` with `.regular` style +
+/// adaptive legibility tint and content properly hosted inside `contentView`).
 final class ScalarPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -17,7 +15,7 @@ final class ScalarPanel: NSPanel {
     init(contentRect: NSRect) {
         super.init(
             contentRect: contentRect,
-            styleMask: [.nonactivatingPanel, .borderless, .resizable],
+            styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: true
         )
@@ -44,9 +42,10 @@ final class ScalarPanel: NSPanel {
     }
 }
 
-/// Manages the lifecycle, positioning, dual-surface window chrome (Liquid Glass for Quick Mode,
-/// calm solid/translucent native window for Expanded Mode), and butter-smooth Core Animation
-/// morphing of `ScalarPanel`.
+/// Manages the lifecycle, positioning, Liquid Glass surface, and smooth Core Animation
+/// height morphing of the dedicated Quick Mode `ScalarPanel`.
+/// Pressing the global hotkey (`⌥Space`) always toggles Quick Mode independently, even while
+/// Workbench windows are open.
 @MainActor
 final class FloatingPanelController: NSObject, NSWindowDelegate {
     let panel: ScalarPanel
@@ -54,13 +53,10 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private let rootContainer: NSView
     private let quickSurfaceView: NSView
     private let quickContentContainer: NSView
-    private let workbenchSurfaceView: NSVisualEffectView
 
-    private(set) var isComprehensiveMode: Bool = false
     private(set) var currentQuickHeight: CGFloat = FloatingPanelController.quickEmptyHeight
     private var currentGlassIntensity: Double = 0.85
     private var isHiding: Bool = false
-    private var isModeTransitioning: Bool = false
 
     // Generation tokens prevent stale completion handlers from firing mid-animation or ordering out
     // a freshly-shown panel on rapid ⌥Space toggling.
@@ -80,13 +76,10 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     static let quickPlotHeight: CGFloat = 380
     static let quickMaxPlotHeight: CGFloat = 520
     static let panelCornerRadius: CGFloat = 24
-    static let expandedCornerRadius: CGFloat = 18
 
     static let quickSize = NSSize(width: quickWidth, height: quickEmptyHeight)
-    static let comprehensiveSize = NSSize(width: 980, height: 640)
-    static let comprehensiveMinSize = NSSize(width: 780, height: 500)
 
-    /// Apple silky deceleration ease-out curve for entrances, resizes, and mode morphs.
+    /// Apple silky deceleration ease-out curve for entrances and height resizes.
     private static let silkyTiming = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
     /// Crisp acceleration-exit curve for quick dismisses.
     private static let exitTiming = CAMediaTimingFunction(controlPoints: 0.4, 0.0, 1.0, 1.0)
@@ -114,6 +107,8 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         quickContent.wantsLayer = true
         quickContent.layer?.backgroundColor = NSColor.clear.cgColor
         quickContent.autoresizingMask = [.width, .height]
+        hosting.view.frame = quickContent.bounds
+        quickContent.addSubview(hosting.view)
         self.quickContentContainer = quickContent
 
         // Quick Mode surface: authentic macOS 26+ Liquid Glass (`NSGlassEffectView`) using `.regular`
@@ -138,31 +133,9 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         self.quickSurfaceView = Self.makeLegacyQuickSurfaceView(frame: container.bounds, content: quickContent)
         #endif
 
-        // Expanded Mode surface: calm, low-distraction native window backdrop (disabled/hidden in Quick Mode).
-        let workbenchEffect = NSVisualEffectView(frame: container.bounds)
-        workbenchEffect.material = .underWindowBackground
-        workbenchEffect.blendingMode = .behindWindow
-        workbenchEffect.state = .active
-        workbenchEffect.isEmphasized = false
-        workbenchEffect.wantsLayer = true
-        workbenchEffect.layer?.cornerRadius = Self.expandedCornerRadius
-        workbenchEffect.layer?.cornerCurve = .continuous
-        workbenchEffect.layer?.masksToBounds = true
-        workbenchEffect.autoresizingMask = [.width, .height]
-        workbenchEffect.alphaValue = 0.0
-        workbenchEffect.isHidden = true
-        self.workbenchSurfaceView = workbenchEffect
-
         super.init()
 
-        // Stack workbench behind quickSurfaceView so Quick Mode's NSGlassEffectView owns `hosting.view`
-        // inside its `contentView`, while Expanded Mode mounts `hosting.view` directly over
-        // `workbenchSurfaceView` so SwiftUI's floating Liquid Glass toolbar islands render natively
-        // without nested-glass interference.
-        container.addSubview(workbenchSurfaceView)
         container.addSubview(quickSurfaceView)
-        mountHostingView(forComprehensiveMode: false)
-
         panel.contentView = container
         panel.delegate = self
         panel.minSize = NSSize(width: Self.quickWidth, height: Self.quickEmptyHeight)
@@ -225,22 +198,6 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         updateGlassStyle(intensity: currentGlassIntensity)
     }
 
-    /// Mounts `hostingController.view` into the proper parent for the current mode:
-    /// - Quick Mode: inside `quickContentContainer` (which is `NSGlassEffectView.contentView`)
-    /// - Expanded Mode: directly in `rootContainer` above `workbenchSurfaceView`
-    private func mountHostingView(forComprehensiveMode expanded: Bool) {
-        let targetParent = expanded ? rootContainer : quickContentContainer
-        let hostView = hostingController.view
-        if hostView.superview !== targetParent {
-            hostView.removeFromSuperview()
-            hostView.frame = targetParent.bounds
-            hostView.autoresizingMask = [.width, .height]
-            targetParent.addSubview(hostView)
-        } else {
-            hostView.frame = targetParent.bounds
-        }
-    }
-
     func toggle() {
         if isVisible {
             hide()
@@ -258,17 +215,8 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
         if !wasVisible {
-            let targetSize = isComprehensiveMode
-                ? Self.comprehensiveSize
-                : NSSize(width: Self.quickWidth, height: currentQuickHeight)
+            let targetSize = NSSize(width: Self.quickWidth, height: currentQuickHeight)
             let targetFrame = centeredActiveScreenFrame(for: targetSize)
-
-            // Ensure only the active mode's surface runs GPU compositing on entry.
-            quickSurfaceView.isHidden = isComprehensiveMode
-            quickSurfaceView.alphaValue = isComprehensiveMode ? 0.0 : 1.0
-            workbenchSurfaceView.isHidden = !isComprehensiveMode
-            workbenchSurfaceView.alphaValue = isComprehensiveMode ? 1.0 : 0.0
-            mountHostingView(forComprehensiveMode: isComprehensiveMode)
 
             let startFrame = reduceMotion
                 ? targetFrame
@@ -343,7 +291,6 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     /// Smoothly morphs the Quick Mode panel height while keeping the top Spotlight input bar anchored.
     /// Rapid height requests while visible are coalesced over a single frame to prevent jitter.
     func setQuickHeight(_ height: CGFloat, animated: Bool = true) {
-        guard !isComprehensiveMode else { return }
         let maxAllowed: CGFloat
         if let screen = panel.screen ?? activeScreen() {
             maxAllowed = min(Self.quickMaxPlotHeight, screen.visibleFrame.height - 80)
@@ -355,17 +302,11 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
         pendingHeightTask?.cancel()
 
-        // Never snap the window mid-mode-transition; record desired height and settle on completion.
-        if isModeTransitioning {
-            currentQuickHeight = clampedHeight
-            return
-        }
-
         if animated && isVisible {
             pendingHeightTask = Task { @MainActor [weak self] in
                 // Single-frame (16ms) coalesce so fast typing / toggling never thrashes frames.
                 try? await Task.sleep(for: .milliseconds(16))
-                guard !Task.isCancelled, let self, !self.isComprehensiveMode else { return }
+                guard !Task.isCancelled, let self else { return }
                 self.applyQuickHeight(clampedHeight, animated: true)
             }
         } else {
@@ -408,76 +349,6 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    func setComprehensiveMode(_ expanded: Bool, animated: Bool = true) {
-        guard isComprehensiveMode != expanded else { return }
-        isComprehensiveMode = expanded
-        pendingHeightTask?.cancel()
-
-        let targetSize = expanded
-            ? Self.comprehensiveSize
-            : NSSize(width: Self.quickWidth, height: currentQuickHeight)
-        panel.minSize = expanded
-            ? Self.comprehensiveMinSize
-            : NSSize(width: Self.quickWidth, height: Self.quickEmptyHeight)
-
-        let currentFrame = panel.frame
-        let newOriginX = currentFrame.midX - targetSize.width * 0.5
-        let newOriginY = currentFrame.maxY - targetSize.height
-        var targetFrame = NSRect(origin: NSPoint(x: newOriginX, y: newOriginY), size: targetSize)
-
-        if let screen = panel.screen ?? activeScreen() {
-            let visible = screen.visibleFrame
-            targetFrame.origin.x = min(max(targetFrame.origin.x, visible.minX + 12), visible.maxX - targetFrame.width - 12)
-            targetFrame.origin.y = min(max(targetFrame.origin.y, visible.minY + 12), visible.maxY - targetFrame.height - 12)
-        }
-
-        frameAnimationToken &+= 1
-        let token = frameAnimationToken
-
-        // Place hosting view inside `glassView.contentView` for Quick Mode, or over `workbenchSurfaceView`
-        // for Expanded Mode so SwiftUI Liquid Glass toolbar islands compose cleanly.
-        mountHostingView(forComprehensiveMode: expanded)
-
-        if animated && isVisible {
-            isModeTransitioning = true
-            quickSurfaceView.isHidden = false
-            workbenchSurfaceView.isHidden = false
-
-            let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            NSAnimationContext.runAnimationGroup({ ctx in
-                ctx.duration = reduceMotion ? 0.16 : 0.25
-                ctx.timingFunction = Self.silkyTiming
-                ctx.allowsImplicitAnimation = true
-                panel.animator().setFrame(targetFrame, display: false)
-                quickSurfaceView.animator().alphaValue = expanded ? 0.0 : 1.0
-                workbenchSurfaceView.animator().alphaValue = expanded ? 1.0 : 0.0
-            }, completionHandler: { [weak self] in
-                Task { @MainActor [weak self] in
-                    guard let self, self.frameAnimationToken == token else { return }
-                    self.isModeTransitioning = false
-                    // Hide the inactive surface so WindowServer skips unused glass/vibrancy passes.
-                    self.quickSurfaceView.isHidden = self.isComprehensiveMode
-                    self.workbenchSurfaceView.isHidden = !self.isComprehensiveMode
-                    self.panel.invalidateShadow()
-                    if !self.isComprehensiveMode {
-                        if abs(self.panel.frame.height - self.currentQuickHeight) > 0.5 {
-                            self.applyQuickHeight(self.currentQuickHeight, animated: true)
-                        }
-                        self.onPanelShown?()
-                    }
-                }
-            })
-        } else {
-            isModeTransitioning = false
-            quickSurfaceView.alphaValue = expanded ? 0.0 : 1.0
-            quickSurfaceView.isHidden = expanded
-            workbenchSurfaceView.alphaValue = expanded ? 1.0 : 0.0
-            workbenchSurfaceView.isHidden = !expanded
-            panel.setFrame(targetFrame, display: true)
-            panel.invalidateShadow()
-        }
-    }
-
     private func activeScreen() -> NSScreen? {
         let mouseLoc = NSEvent.mouseLocation
         return NSScreen.screens.first(where: { NSMouseInRect(mouseLoc, $0.frame, false) }) ?? NSScreen.main
@@ -499,7 +370,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     // MARK: - NSWindowDelegate
 
     func windowDidResignKey(_ notification: Notification) {
-        if shouldHideOnBlur() && !isComprehensiveMode {
+        if shouldHideOnBlur() {
             hide()
         }
     }

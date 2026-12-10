@@ -151,7 +151,11 @@ public struct MathParser: Sendable {
             let fnName = String(lhs[..<openParen]).trimmingCharacters(in: .whitespaces)
             let paramStr = String(lhs[lhs.index(after: openParen)..<lhs.index(before: lhs.endIndex)])
             let params = paramStr.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-            if isValidIdentifier(fnName), !params.isEmpty, params.allSatisfy({ isValidIdentifier($0) }) {
+            if isValidIdentifier(fnName),
+               !Lexer.knownFunctions.contains(fnName.lowercased()),
+               !(fnName.lowercased().hasPrefix("log_") && fnName.count > 4),
+               !params.isEmpty,
+               params.allSatisfy({ isValidIdentifier($0) }) {
                 let rhsExpr = parseExpr(rhsRaw, options: options)
                 let rhsCanonical = CanonicalEmitter.emit(rhsExpr, options: options)
                 let rhsLatex = LatexEmitter.emit(rhsExpr)
@@ -820,7 +824,16 @@ public struct MathParser: Sendable {
             return actions
         }
 
-        // Single variable expression (e.g. x or t)
+        // Frequency-domain transfer function in `w`, `omega`, or `f`
+        if vars.count == 1, let freqVar = vars.first, ["w", "omega", "f"].contains(freqVar), containsDivision(expr) {
+            actions.append(QuickAction(kind: .bode, title: "Bode", commandExpr: "bode \(canonical)", systemImage: "waveform.path.ecg"))
+            actions.append(QuickAction(kind: .poleZero, title: "Pole-Zero", commandExpr: canonical, systemImage: "scope"))
+            actions.append(QuickAction(kind: .plot2d, title: "Plot", commandExpr: canonical, systemImage: "chart.xyaxis.line"))
+            actions.append(QuickAction(kind: .differentiate, title: "Diff", commandExpr: "diff(\(canonical), \(freqVar))", systemImage: "function"))
+            return actions
+        }
+
+        // Single variable expression (e.g. x, t, p, z)
         if let primaryVar = pickPrimaryVariable(from: vars) {
             if intent == .solve {
                 actions.append(QuickAction(kind: .plot2d, title: "Plot", commandExpr: canonical, systemImage: "chart.xyaxis.line"))
@@ -831,6 +844,10 @@ public struct MathParser: Sendable {
             actions.append(QuickAction(kind: .differentiate, title: "Diff", commandExpr: "diff(\(canonical), \(primaryVar))", systemImage: "function"))
             actions.append(QuickAction(kind: .integrate, title: "Integrate", commandExpr: "integrate(\(canonical), \(primaryVar))", systemImage: "sum"))
             actions.append(QuickAction(kind: .plot2d, title: "Plot", commandExpr: canonical, systemImage: "chart.xyaxis.line"))
+            if vars.count == 1 && containsDivision(expr) {
+                actions.append(QuickAction(kind: .bode, title: "Bode", commandExpr: "bode \(canonical)", systemImage: "waveform.path.ecg"))
+                actions.append(QuickAction(kind: .poleZero, title: "Pole-Zero", commandExpr: canonical, systemImage: "scope"))
+            }
             return actions
         }
 
@@ -844,6 +861,23 @@ public struct MathParser: Sendable {
         }
 
         return actions
+    }
+
+    private func containsDivision(_ expr: Expr) -> Bool {
+        switch expr {
+        case .binary(.divide, _, _):
+            return true
+        case .binary(.power, _, .unary(.negate, _)):
+            return true
+        case .binary(_, let l, let r):
+            return containsDivision(l) || containsDivision(r)
+        case .unary(_, let inner), .unit(let inner, _):
+            return containsDivision(inner)
+        case .call(_, let args):
+            return args.contains(where: containsDivision)
+        default:
+            return false
+        }
     }
 
     private func stripCommandPrefix(_ s: String, names: [String]) -> String? {

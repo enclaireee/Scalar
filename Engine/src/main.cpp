@@ -42,7 +42,9 @@ static void addId(yyjson_mut_doc* doc, yyjson_mut_val* obj, yyjson_val* idVal) {
     }
 }
 
-static EvalContext parseContext(yyjson_val* root, std::set<std::string>& knownVars) {
+static EvalContext parseContext(yyjson_val* root,
+                                std::set<std::string>& knownVars,
+                                std::set<std::string>& knownFuncs) {
     EvalContext ctx;
     if (yyjson_val* am = yyjson_obj_get(root, "angleMode")) {
         if (yyjson_is_str(am) && std::string(yyjson_get_str(am)) == "deg") {
@@ -65,24 +67,131 @@ static EvalContext parseContext(yyjson_val* root, std::set<std::string>& knownVa
             ctx.autoNumericFallback = yyjson_get_bool(anf);
         }
     }
-    if (yyjson_val* varsObj = yyjson_obj_get(root, "vars")) {
-        if (yyjson_is_obj(varsObj)) {
-            yyjson_val *k, *v;
-            size_t idx, max;
-            yyjson_obj_foreach(varsObj, idx, max, k, v) {
-                std::string vname = yyjson_get_str(k);
-                knownVars.insert(vname);
-                if (yyjson_is_str(v)) {
-                    try {
-                        ExprPtr parsed = parseExpr(yyjson_get_str(v), {}, ctx.degMode);
-                        ctx.vars[vname] = simplify(parsed, ctx);
-                    } catch (...) {}
-                } else if (yyjson_is_num(v)) {
-                    ctx.vars[vname] = Expr::makeReal(yyjson_get_num(v));
-                }
+
+    yyjson_val* varsObj = yyjson_obj_get(root, "vars");
+    yyjson_val* funcsObj = yyjson_obj_get(root, "funcs");
+
+    // Pass 1: collect all known variable and function names so tokenizer & parser recognize them
+    if (varsObj && yyjson_is_obj(varsObj)) {
+        yyjson_val *k, *v;
+        size_t idx, max;
+        yyjson_obj_foreach(varsObj, idx, max, k, v) {
+            if (yyjson_is_str(k)) {
+                knownVars.insert(yyjson_get_str(k));
             }
         }
     }
+    if (funcsObj && yyjson_is_obj(funcsObj)) {
+        yyjson_val *k, *v;
+        size_t idx, max;
+        yyjson_obj_foreach(funcsObj, idx, max, k, v) {
+            if (yyjson_is_str(k)) {
+                knownFuncs.insert(yyjson_get_str(k));
+            }
+        }
+    }
+
+    // Pass 2: parse user-defined functions
+    if (funcsObj && yyjson_is_obj(funcsObj)) {
+        yyjson_val *k, *v;
+        size_t idx, max;
+        yyjson_obj_foreach(funcsObj, idx, max, k, v) {
+            if (!yyjson_is_str(k) || !yyjson_is_obj(v)) continue;
+            std::string fname = yyjson_get_str(k);
+            yyjson_val* bodyVal = yyjson_obj_get(v, "body");
+            if (!bodyVal || !yyjson_is_str(bodyVal)) continue;
+            std::string bodyStr = yyjson_get_str(bodyVal);
+            if (bodyStr.empty()) continue;
+
+            UserFuncDef def;
+            std::set<std::string> bodyKnownVars = knownVars;
+            if (yyjson_val* paramsVal = yyjson_obj_get(v, "params")) {
+                if (yyjson_is_arr(paramsVal)) {
+                    yyjson_val* p;
+                    size_t pidx, pmax;
+                    yyjson_arr_foreach(paramsVal, pidx, pmax, p) {
+                        if (yyjson_is_str(p)) {
+                            std::string pname = yyjson_get_str(p);
+                            def.params.push_back(pname);
+                            bodyKnownVars.insert(pname);
+                        }
+                    }
+                }
+            }
+            try {
+                def.body = parseExpr(bodyStr, bodyKnownVars, ctx.degMode, knownFuncs);
+                ctx.funcs[fname] = std::move(def);
+            } catch (...) {}
+        }
+    }
+
+    // Pass 3: parse variables (raw numbers, rationals, complex & symbolic expressions)
+    if (varsObj && yyjson_is_obj(varsObj)) {
+        std::map<std::string, ExprPtr> rawVars;
+        yyjson_val *k, *v;
+        size_t idx, max;
+        yyjson_obj_foreach(varsObj, idx, max, k, v) {
+            if (!yyjson_is_str(k)) continue;
+            std::string vname = yyjson_get_str(k);
+            if (yyjson_is_str(v)) {
+                std::string valStr = yyjson_get_str(v);
+                if (valStr.empty()) continue;
+                try {
+                    rawVars[vname] = parseExpr(valStr, knownVars, ctx.degMode, knownFuncs);
+                } catch (...) {}
+            } else if (yyjson_is_sint(v)) {
+                rawVars[vname] = Expr::makeInt(yyjson_get_sint(v));
+            } else if (yyjson_is_uint(v)) {
+                rawVars[vname] = Expr::makeMPZ(mpz_class(static_cast<unsigned long>(yyjson_get_uint(v))));
+            } else if (yyjson_is_num(v)) {
+                rawVars[vname] = Expr::makeReal(yyjson_get_num(v));
+            }
+        }
+
+        // Expand any user function calls inside variable values
+        if (!ctx.funcs.empty()) {
+            for (auto& [vname, expr] : rawVars) {
+                try {
+                    expr = expandUserFuncs(expr, ctx.funcs);
+                } catch (...) {}
+            }
+        }
+
+        // Resolve cross-variable references (cycle-safe, bounded passes)
+        for (int pass = 0; pass < 8; ++pass) {
+            bool changed = false;
+            for (auto& [vname, expr] : rawVars) {
+                std::map<std::string, ExprPtr> others;
+                for (const auto& [oname, oexpr] : rawVars) {
+                    if (oname != vname && !dependsOn(oexpr, vname)) {
+                        others[oname] = oexpr;
+                    }
+                }
+                if (others.empty()) continue;
+                ExprPtr next = substituteVars(expr, others);
+                if (!exprEqual(next, expr)) {
+                    expr = next;
+                    changed = true;
+                }
+            }
+            if (!changed) break;
+        }
+
+        EvalContext baseCtx;
+        baseCtx.degMode = ctx.degMode;
+        baseCtx.imagUnit = ctx.imagUnit;
+        baseCtx.precision = ctx.precision;
+        baseCtx.autoNumericFallback = ctx.autoNumericFallback;
+
+        for (const auto& [vname, expr] : rawVars) {
+            try {
+                ctx.vars[vname] = simplify(expr, baseCtx);
+            } catch (...) {
+                ctx.vars[vname] = expr;
+            }
+        }
+    }
+
     return ctx;
 }
 
@@ -114,10 +223,12 @@ static void handleEval(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* res
     if (exprStr.empty()) throw std::runtime_error("Empty expression");
 
     std::set<std::string> knownVars;
-    EvalContext ctx = parseContext(req, knownVars);
+    std::set<std::string> knownFuncs;
+    EvalContext ctx = parseContext(req, knownVars, knownFuncs);
 
-    ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode);
-    ExprPtr subbed = substituteVars(ast, ctx.vars);
+    ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode, knownFuncs);
+    ExprPtr expanded = expandUserFuncs(ast, ctx.funcs);
+    ExprPtr subbed = substituteVars(expanded, ctx.vars);
     ExprPtr res = simplify(subbed, ctx);
 
     std::string exactStr = toExactString(res, ctx.imagUnit, ctx.precision);
@@ -219,10 +330,12 @@ static void handleInspect(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* 
     if (exprStr.empty()) throw std::runtime_error("Empty expression");
 
     std::set<std::string> knownVars;
-    EvalContext ctx = parseContext(req, knownVars);
+    std::set<std::string> knownFuncs;
+    EvalContext ctx = parseContext(req, knownVars, knownFuncs);
 
-    ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode);
-    ExprPtr res = simplify(substituteVars(ast, ctx.vars), ctx);
+    ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode, knownFuncs);
+    ExprPtr expanded = expandUserFuncs(ast, ctx.funcs);
+    ExprPtr res = simplify(substituteVars(expanded, ctx.vars), ctx);
 
     yyjson_mut_val* items = yyjson_mut_arr(doc);
     auto pushItem = [&](const std::string& label, const std::string& ex, const std::string& lx) {
@@ -238,6 +351,38 @@ static void handleInspect(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* 
 
     std::set<std::string> fv;
     collectFreeVars(res, fv);
+
+    auto pushPoleZeroAndStability = [&](const ExprPtr& targetExpr, const std::string& pzVar) {
+        try {
+            auto pz = computePoleZero(targetExpr, pzVar, ctx);
+            if (!pz.poles.empty()) {
+                bool hasRHP = false;
+                bool hasImagAxis = false;
+                for (const auto& p : pz.poles) {
+                    if (p.real() > 1e-9) {
+                        hasRHP = true;
+                        break;
+                    }
+                    if (std::abs(p.real()) <= 1e-9) {
+                        hasImagAxis = true;
+                    }
+                }
+                std::string stab = hasRHP ? "Unstable" : (hasImagAxis ? "Marginally Stable" : "BIBO Stable");
+                pushItem("Stability", stab, "\\text{" + stab + "}");
+            }
+            std::string pStr, zStr;
+            for (size_t i = 0; i < pz.poles.size(); ++i) {
+                if (i > 0) pStr += ", ";
+                pStr += formatComplexNumeric(pz.poles[i], ctx.imagUnit, 6);
+            }
+            for (size_t i = 0; i < pz.zeros.size(); ++i) {
+                if (i > 0) zStr += ", ";
+                zStr += formatComplexNumeric(pz.zeros[i], ctx.imagUnit, 6);
+            }
+            pushItem("Poles", pStr.empty() ? "none" : pStr, pStr.empty() ? "\\text{none}" : pStr);
+            pushItem("Zeros", zStr.empty() ? "none" : zStr, zStr.empty() ? "\\text{none}" : zStr);
+        } catch (...) {}
+    };
 
     if (res->kind == ExprKind::Equation) {
         if (!fv.empty()) {
@@ -256,36 +401,28 @@ static void handleInspect(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* 
         try { pushExpr("RREF", matrixRref(res, ctx)); } catch (...) {}
         try { pushExpr("Transpose", matrixTranspose(res)); } catch (...) {}
     } else if (isTransferFunction(res, ctx)) {
+        const std::string tfVar = *fv.begin();
+        pushPoleZeroAndStability(res, tfVar);
         try {
-            auto pz = computePoleZero(res, "s", ctx);
-            std::string pStr, zStr;
-            for (size_t i = 0; i < pz.poles.size(); ++i) {
-                if (i > 0) pStr += ", ";
-                pStr += formatComplexNumeric(pz.poles[i], ctx.imagUnit, 6);
-            }
-            for (size_t i = 0; i < pz.zeros.size(); ++i) {
-                if (i > 0) zStr += ", ";
-                zStr += formatComplexNumeric(pz.zeros[i], ctx.imagUnit, 6);
-            }
-            pushItem("Poles", pStr.empty() ? "none" : pStr, pStr.empty() ? "\\text{none}" : pStr);
-            pushItem("Zeros", zStr.empty() ? "none" : zStr, zStr.empty() ? "\\text{none}" : zStr);
-        } catch (...) {}
-        try {
-            ExprPtr dc = simplify(substitute(res, "s", Expr::makeInt(0)), ctx);
+            ExprPtr dc = simplify(substitute(res, tfVar, Expr::makeInt(0)), ctx);
             pushExpr("DC Gain", dc);
         } catch (...) {}
+        ExprPtr sDomain = (tfVar == "s") ? res : toSDomainExpr(res, tfVar, ctx);
         try {
-            ExprPtr pf = partialFractionsExpr(res, "s", ctx);
-            if (!exprEqual(pf, res)) pushExpr("Partial Fractions", pf);
+            ExprPtr pf = partialFractionsExpr(sDomain, "s", ctx);
+            if (!exprEqual(pf, sDomain)) pushExpr("Partial Fractions", pf);
         } catch (...) {}
         try {
-            ExprPtr il = inverseLaplaceTransform(res, "s", "t", ctx);
+            ExprPtr il = inverseLaplaceTransform(sDomain, "s", "t", ctx);
             if (!(il->kind == ExprKind::Func && il->name == "ilaplace")) {
                 pushExpr("Impulse Response h(t)", il);
             }
         } catch (...) {}
     } else if (fv.size() == 1) {
         const std::string& var = *fv.begin();
+        if (isRationalTransferFunction(res, var, ctx)) {
+            pushPoleZeroAndStability(res, var);
+        }
         try {
             ExprPtr expd = expandExpr(res, ctx);
             if (!exprEqual(expd, res)) pushExpr("Expanded", expd);
@@ -359,11 +496,13 @@ static void handlePlot2D(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* r
     int samples = getIntField(req, "samples", 400);
 
     std::set<std::string> knownVars;
-    EvalContext ctx = parseContext(req, knownVars);
+    std::set<std::string> knownFuncs;
+    EvalContext ctx = parseContext(req, knownVars, knownFuncs);
     ctx.vars.erase(var); // don't overwrite plot variable
 
-    ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode);
-    ExprPtr res = simplify(substituteVars(ast, ctx.vars), ctx);
+    ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode, knownFuncs);
+    ExprPtr expanded = expandUserFuncs(ast, ctx.funcs);
+    ExprPtr res = simplify(substituteVars(expanded, ctx.vars), ctx);
     if (res->kind == ExprKind::Equation) res = simplify(sub(res->args[0], res->args[1]), ctx);
 
     auto p = computePlot2D(res, var, xMin, xMax, samples, ctx);
@@ -396,11 +535,13 @@ static void handleBode(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* res
     int samples = getIntField(req, "samples", 300);
 
     std::set<std::string> knownVars;
-    EvalContext ctx = parseContext(req, knownVars);
+    std::set<std::string> knownFuncs;
+    EvalContext ctx = parseContext(req, knownVars, knownFuncs);
     ctx.vars.erase(var);
 
-    ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode);
-    ExprPtr res = simplify(substituteVars(ast, ctx.vars), ctx);
+    ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode, knownFuncs);
+    ExprPtr expanded = expandUserFuncs(ast, ctx.funcs);
+    ExprPtr res = simplify(substituteVars(expanded, ctx.vars), ctx);
 
     auto b = computeBode(res, var, fMin, fMax, samples, ctx);
 
@@ -429,11 +570,13 @@ static void handlePoleZero(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val*
     std::string var = getStrField(req, "var", "s");
 
     std::set<std::string> knownVars;
-    EvalContext ctx = parseContext(req, knownVars);
+    std::set<std::string> knownFuncs;
+    EvalContext ctx = parseContext(req, knownVars, knownFuncs);
     ctx.vars.erase(var);
 
-    ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode);
-    ExprPtr res = simplify(substituteVars(ast, ctx.vars), ctx);
+    ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode, knownFuncs);
+    ExprPtr expanded = expandUserFuncs(ast, ctx.funcs);
+    ExprPtr res = simplify(substituteVars(expanded, ctx.vars), ctx);
 
     auto pz = computePoleZero(res, var, ctx);
 

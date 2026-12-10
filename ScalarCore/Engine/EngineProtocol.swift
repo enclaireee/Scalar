@@ -2,6 +2,18 @@ import Foundation
 
 // MARK: - Protocol Subtypes
 
+public struct UserFunctionDef: Codable, Sendable, Equatable {
+    public let name: String
+    public let params: [String]
+    public let body: String
+
+    public init(name: String, params: [String], body: String) {
+        self.name = name
+        self.params = params
+        self.body = body
+    }
+}
+
 public struct PolarForm: Codable, Sendable, Equatable {
     public let mag: Double
     public let angleDeg: Double
@@ -226,6 +238,7 @@ internal struct EvalRequest: Encodable, Sendable {
     let op: String = "eval"
     let expr: String
     let vars: [String: String]
+    let funcs: [String: UserFunctionDef]
     let angleMode: String
     let imagUnit: String
     let precision: Int
@@ -237,6 +250,7 @@ internal struct InspectRequest: Encodable, Sendable {
     let op: String = "inspect"
     let expr: String
     let vars: [String: String]
+    let funcs: [String: UserFunctionDef]
     let angleMode: String
     let imagUnit: String
 }
@@ -247,6 +261,7 @@ internal struct Plot2DRequest: Encodable, Sendable {
     let expr: String
     let `var`: String
     let vars: [String: String]
+    let funcs: [String: UserFunctionDef]
     let xMin: Double
     let xMax: Double
     let samples: Int
@@ -259,6 +274,7 @@ internal struct BodeRequest: Encodable, Sendable {
     let expr: String
     let `var`: String
     let vars: [String: String]
+    let funcs: [String: UserFunctionDef]
     let fMin: Double
     let fMax: Double
     let samples: Int
@@ -270,6 +286,7 @@ internal struct PoleZeroRequest: Encodable, Sendable {
     let expr: String
     let `var`: String
     let vars: [String: String]
+    let funcs: [String: UserFunctionDef]
 }
 
 // MARK: - Errors

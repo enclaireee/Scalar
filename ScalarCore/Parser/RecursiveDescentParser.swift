@@ -227,6 +227,54 @@ internal struct RecursiveDescentParser {
             if rawName == "e" { return .constant("e") }
             if rawName == options.imagUnit.rawValue { return .constant(options.imagUnit.rawValue) }
 
+            // Subscripted base logarithm: log_2(8), log_10(100), log_3(27), log_b(x), log_2 8
+            if lower.hasPrefix("log_") && rawName.count > 4 && !options.knownFunctions.contains(rawName) {
+                let baseRaw = String(rawName.dropFirst(4))
+
+                // Optional power notation: log_2^2(8) -> (log2(8))^2
+                var powerExp: Expr? = nil
+                if current.kind == .caret {
+                    advance()
+                    powerExp = parseSimpleExponent()
+                }
+
+                let arg: Expr?
+                if current.kind == .lParen {
+                    arg = parseCallArguments().first
+                } else if canStartBareArg(current.kind) {
+                    arg = parseBareFunctionArg()
+                } else {
+                    arg = nil
+                }
+
+                if let arg {
+                    let callExpr: Expr
+                    if baseRaw == "2" {
+                        callExpr = .call(name: "log2", args: [arg])
+                    } else if baseRaw == "10" {
+                        callExpr = .call(name: "log10", args: [arg])
+                    } else {
+                        let baseExpr: Expr
+                        if let num = Double(baseRaw) {
+                            baseExpr = .number(raw: baseRaw, value: num, siPrefix: nil)
+                        } else if baseRaw == "e" {
+                            baseExpr = .constant("e")
+                        } else if baseRaw.lowercased() == "pi" {
+                            baseExpr = .constant("pi")
+                        } else {
+                            baseExpr = .variable(baseRaw)
+                        }
+                        callExpr = .call(name: "log", args: [arg, baseExpr])
+                    }
+                    if let exp = powerExp {
+                        return .binary(.power, callExpr, exp)
+                    }
+                    return callExpr
+                } else if let exp = powerExp {
+                    return .binary(.power, .variable(rawName), exp)
+                }
+            }
+
             // Canonicalize inverse trig aliases
             let fnName: String
             switch lower {
@@ -255,8 +303,13 @@ internal struct RecursiveDescentParser {
             }
 
             // Explicit parenthesized call: fn(a, b) or user function f(x)
-            if current.kind == .lParen && (Lexer.knownFunctions.contains(lower) || !current.precededBySpace) {
+            if current.kind == .lParen && (Lexer.knownFunctions.contains(lower) || options.knownFunctions.contains(rawName) || !current.precededBySpace) {
                 // Distinguish f(x) vs x(x+1):
+                // If it's a user-defined function, always a call.
+                if options.knownFunctions.contains(rawName) {
+                    let args = parseCallArguments()
+                    return .call(name: rawName, args: args)
+                }
                 // If it's a known function, always a call.
                 // If it's a single letter like 'f', 'g', 'h', 'H', 'G', 'Z', 'Y', 'V', 'I' followed immediately by '(' with no space, check if it's likely a function call vs implicit mult!
                 // Wait: in `3(x+1)` LHS is number; in `x(x+1)` x is a variable; in `H(s)` H is a transfer function!

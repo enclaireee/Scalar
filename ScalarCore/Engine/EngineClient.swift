@@ -52,6 +52,7 @@ public actor EngineClient {
     public func eval(
         expr: String,
         vars: [String: String] = [:],
+        funcs: [String: UserFunctionDef] = [:],
         angleMode: AngleMode = .rad,
         imagUnit: ImagUnit = .j,
         precision: Int = 10,
@@ -76,6 +77,7 @@ public actor EngineClient {
             id: reqId,
             expr: expr,
             vars: vars,
+            funcs: funcs,
             angleMode: angleMode.rawValue,
             imagUnit: imagUnit.rawValue,
             precision: precision,
@@ -87,6 +89,7 @@ public actor EngineClient {
     public func inspect(
         expr: String,
         vars: [String: String] = [:],
+        funcs: [String: UserFunctionDef] = [:],
         angleMode: AngleMode = .rad,
         imagUnit: ImagUnit = .j
     ) async throws -> InspectResult {
@@ -95,6 +98,7 @@ public actor EngineClient {
             id: reqId,
             expr: expr,
             vars: vars,
+            funcs: funcs,
             angleMode: angleMode.rawValue,
             imagUnit: imagUnit.rawValue
         )
@@ -105,6 +109,7 @@ public actor EngineClient {
         expr: String,
         variable: String = "x",
         vars: [String: String] = [:],
+        funcs: [String: UserFunctionDef] = [:],
         xMin: Double = -10,
         xMax: Double = 10,
         samples: Int = 400,
@@ -116,6 +121,7 @@ public actor EngineClient {
             expr: expr,
             var: variable,
             vars: vars,
+            funcs: funcs,
             xMin: xMin,
             xMax: xMax,
             samples: samples,
@@ -128,6 +134,7 @@ public actor EngineClient {
         expr: String,
         variable: String = "s",
         vars: [String: String] = [:],
+        funcs: [String: UserFunctionDef] = [:],
         fMin: Double = 1,
         fMax: Double = 1e6,
         samples: Int = 300
@@ -138,6 +145,7 @@ public actor EngineClient {
             expr: expr,
             var: variable,
             vars: vars,
+            funcs: funcs,
             fMin: fMin,
             fMax: fMax,
             samples: samples
@@ -148,14 +156,16 @@ public actor EngineClient {
     public func poleZero(
         expr: String,
         variable: String = "s",
-        vars: [String: String] = [:]
+        vars: [String: String] = [:],
+        funcs: [String: UserFunctionDef] = [:]
     ) async throws -> PoleZeroResult {
         let reqId = allocateId()
         let payload = PoleZeroRequest(
             id: reqId,
             expr: expr,
             var: variable,
-            vars: vars
+            vars: vars,
+            funcs: funcs
         )
         return try await sendRequest(id: reqId, payload: payload, as: PoleZeroResult.self)
     }

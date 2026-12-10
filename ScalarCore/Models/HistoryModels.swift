@@ -80,11 +80,18 @@ public final class HistoryStore {
         return entry
     }
 
-    public func search(_ query: String) -> [HistoryEntry] {
+    public var sortedEntries: [HistoryEntry] {
+        let pinned = entries.filter(\.isPinned)
+        let unpinned = entries.filter { !$0.isPinned }
+        return pinned + unpinned
+    }
+
+    public func search(_ query: String, pinnedFirst: Bool = false) -> [HistoryEntry] {
+        let source = pinnedFirst ? sortedEntries : entries
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return entries }
+        guard !trimmed.isEmpty else { return source }
         let lower = trimmed.lowercased()
-        return entries.filter { entry in
+        return source.filter { entry in
             entry.input.lowercased().contains(lower)
                 || entry.canonicalExpr.lowercased().contains(lower)
                 || entry.exact.lowercased().contains(lower)

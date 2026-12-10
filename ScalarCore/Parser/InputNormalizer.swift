@@ -323,11 +323,22 @@ internal enum InputNormalizer {
                             }
                         }
                     }
+                case "log":
+                    skipSpaces()
+                    if i < chars.count && chars[i] == "_" {
+                        i += 1
+                        let base = (readBraceGroup() ?? "").trimmingCharacters(in: .whitespaces)
+                        if !base.isEmpty && base.allSatisfy({ $0.isLetter || $0.isNumber }) {
+                            out += " log_\(base)"
+                            break
+                        }
+                    }
+                    out += " log "
                 case "pi", "omega", "theta", "alpha", "beta", "gamma", "delta", "epsilon",
                      "lambda", "mu", "phi", "sigma", "tau", "Omega", "Delta", "Theta", "Phi",
                      "sin", "cos", "tan", "csc", "sec", "cot",
                      "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
-                     "ln", "log", "exp", "det", "gcd", "min", "max":
+                     "ln", "exp", "det", "gcd", "min", "max":
                     let mapped: String
                     switch cmd {
                     case "arcsin": mapped = "asin"

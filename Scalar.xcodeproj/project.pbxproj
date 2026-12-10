@@ -11,6 +11,7 @@
 		1592001025E4B7FAA62218F5 /* VisualEffectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81E758E5FCFA38F7838CA8A5 /* VisualEffectView.swift */; };
 		5F7F52068C65C9A2E525647A /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5CB87EA3A9E806779D6B9C5 /* SettingsView.swift */; };
 		6A12E33626CE37E0FD577A5F /* PlotCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCCEE8EB6309EF01D162BE5D /* PlotCanvasView.swift */; };
+		6A79EEECBC17153D3BCCE7BC /* WorkbenchWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D8FD290D6F86D2E802ABBB4 /* WorkbenchWindowController.swift */; };
 		6FBB408962FC849810F10589 /* UpdateWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4604FF0A7D2C801E4E378903 /* UpdateWindowView.swift */; };
 		797D22A894629D3E2261CBFF /* ScalarApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D49C8BF1EE5CB7AE2A610DA /* ScalarApp.swift */; };
 		7BC8D8AC1C1E6A6788EE20AE /* GlobalHotKeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63F7A278B9054642AB5FAB59 /* GlobalHotKeyManager.swift */; };
@@ -42,6 +43,7 @@
 		72F92DA822A4D6224E1050B7 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		81E758E5FCFA38F7838CA8A5 /* VisualEffectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualEffectView.swift; sourceTree = "<group>"; };
 		835E4A58BC4C4F80AE91D271 /* FloatingPanelController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingPanelController.swift; sourceTree = "<group>"; };
+		9D8FD290D6F86D2E802ABBB4 /* WorkbenchWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkbenchWindowController.swift; sourceTree = "<group>"; };
 		AAF7C57F7593809B220A477D /* ComprehensiveModeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComprehensiveModeView.swift; sourceTree = "<group>"; };
 		B094710DEEFB93B61E1A4246 /* EngineeringCalc */ = {isa = PBXFileReference; lastKnownFileType = folder; name = EngineeringCalc; path = .; sourceTree = SOURCE_ROOT; };
 		B5CB87EA3A9E806779D6B9C5 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -100,6 +102,7 @@
 				63F7A278B9054642AB5FAB59 /* GlobalHotKeyManager.swift */,
 				1D49C8BF1EE5CB7AE2A610DA /* ScalarApp.swift */,
 				81E758E5FCFA38F7838CA8A5 /* VisualEffectView.swift */,
+				9D8FD290D6F86D2E802ABBB4 /* WorkbenchWindowController.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -272,6 +275,7 @@
 				5F7F52068C65C9A2E525647A /* SettingsView.swift in Sources */,
 				6FBB408962FC849810F10589 /* UpdateWindowView.swift in Sources */,
 				1592001025E4B7FAA62218F5 /* VisualEffectView.swift in Sources */,
+				6A79EEECBC17153D3BCCE7BC /* WorkbenchWindowController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

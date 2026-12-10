@@ -263,6 +263,15 @@ internal enum LatexEmitter {
             if name == "abs", args.count == 1 {
                 return "\\left|\(emit(args[0]))\\right|"
             }
+            if name == "log", args.count == 2 {
+                return "\\log_{\(emit(args[1]))}\\left(\(emit(args[0]))\\right)"
+            }
+            if name == "log2", args.count == 1 {
+                return "\\log_{2}\\left(\(emit(args[0]))\\right)"
+            }
+            if name == "log10", args.count == 1 {
+                return "\\log_{10}\\left(\(emit(args[0]))\\right)"
+            }
             let argList = args.map { emit($0) }.joined(separator: ", ")
             if latexStandardFunctions.contains(name) {
                 return "\\\(name)(\(argList))"
@@ -271,8 +280,6 @@ internal enum LatexEmitter {
             case "asin": return "\\arcsin(\(argList))"
             case "acos": return "\\arccos(\(argList))"
             case "atan": return "\\arctan(\(argList))"
-            case "log10": return "\\log_{10}(\(argList))"
-            case "log2": return "\\log_{2}(\(argList))"
             default:
                 return "\\operatorname{\(name)}(\(argList))"
             }

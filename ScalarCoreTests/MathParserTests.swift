@@ -260,6 +260,84 @@ struct MathParserTests {
         #expect(poly.suggestedActions.contains(where: { $0.kind == .differentiate }))
     }
 
+    @Test("Logarithms: ln, log, log10, log2, subscripted log_b(x), bare args, case-insensitivity, and log equations")
+    func testLogarithmsAndSubscriptedBases() {
+        #expect(parser.parse("ln(10)").canonicalExpr == "ln(10)")
+        #expect(parser.parse("ln x").canonicalExpr == "ln(x)")
+        #expect(parser.parse("LN(10)").canonicalExpr == "ln(10)")
+        #expect(parser.parse("LOG(100)").canonicalExpr == "log(100)")
+        #expect(parser.parse("log 100").canonicalExpr == "log(100)")
+        #expect(parser.parse("log10(100)").canonicalExpr == "log10(100)")
+        #expect(parser.parse("log2(8)").canonicalExpr == "log2(8)")
+        #expect(parser.parse("log(8, 2)").canonicalExpr == "log(8, 2)")
+        #expect(parser.parse("log(8, 2)").interpretedLatex == #"\log_{2}\left(8\right)"#)
+
+        let log2Sub = parser.parse("log_2(8)")
+        #expect(log2Sub.canonicalExpr == "log2(8)")
+        #expect(log2Sub.interpretedLatex == #"\log_{2}\left(8\right)"#)
+
+        #expect(parser.parse("log_2 8").canonicalExpr == "log2(8)")
+        #expect(parser.parse("log_10(100)").canonicalExpr == "log10(100)")
+        #expect(parser.parse("log_10 100").canonicalExpr == "log10(100)")
+
+        let log3Sub = parser.parse("log_3(27)")
+        #expect(log3Sub.canonicalExpr == "log(27, 3)")
+        #expect(log3Sub.interpretedLatex == #"\log_{3}\left(27\right)"#)
+
+        let logBSub = parser.parse("log_b(x)")
+        #expect(logBSub.canonicalExpr == "log(x, b)")
+        #expect(logBSub.interpretedLatex == #"\log_{b}\left(x\right)"#)
+        #expect(parser.parse("log_b x").canonicalExpr == "log(x, b)")
+
+        // LaTeX subscripted log paste
+        #expect(parser.parse(#"\log_{2}(8)"#).canonicalExpr == "log2(8)")
+        #expect(parser.parse(#"\log_{3}(27)"#).canonicalExpr == "log(27, 3)")
+
+        // Scratchpad mode MUST solve log/ln equations rather than treating them as function definitions
+        let spOpts = ParserOptions(scratchpadMode: true)
+        let logEq = parser.parse("log(x) = 3", options: spOpts)
+        #expect(logEq.intent == .solve)
+        #expect(logEq.canonicalExpr == "solve(log(x) = 3, x)")
+
+        let lnEq = parser.parse("ln(x) = 2", options: spOpts)
+        #expect(lnEq.intent == .solve)
+        #expect(lnEq.canonicalExpr == "solve(ln(x) = 2, x)")
+
+        let log2Eq = parser.parse("log_2(x) = 5", options: spOpts)
+        #expect(log2Eq.intent == .solve)
+        #expect(log2Eq.canonicalExpr == "solve(log2(x) = 5, x)")
+    }
+
+    @Test("Bare function+number without space or parens: ln30, ln3.5, log100, log10(100), log2(8), sin30, cos45, sqrt16")
+    func testBareFunctionNumberNoSpace() {
+        #expect(parser.parse("ln30").canonicalExpr == "ln(30)")
+        #expect(parser.parse("ln3.5").canonicalExpr == "ln(3.5)")
+        #expect(parser.parse("log100").canonicalExpr == "log(100)")
+        #expect(parser.parse("log10(100)").canonicalExpr == "log10(100)")
+        #expect(parser.parse("log10 100").canonicalExpr == "log10(100)")
+        #expect(parser.parse("log10 + 1").canonicalExpr == "log(10) + 1")
+        #expect(parser.parse("log2(8)").canonicalExpr == "log2(8)")
+        #expect(parser.parse("log2 8").canonicalExpr == "log2(8)")
+        #expect(parser.parse("log2").canonicalExpr == "log(2)")
+        #expect(parser.parse("log2.5").canonicalExpr == "log(2.5)")
+        #expect(parser.parse("sin30").canonicalExpr == "sin(30)")
+        #expect(parser.parse("sin30°").canonicalExpr == "sin((30*pi/180))")
+        #expect(parser.parse("cos45").canonicalExpr == "cos(45)")
+        #expect(parser.parse("sqrt16").canonicalExpr == "sqrt(16)")
+        #expect(parser.parse("exp2").canonicalExpr == "exp(2)")
+        #expect(parser.parse("abs5").canonicalExpr == "abs(5)")
+        #expect(parser.parse("2ln30").canonicalExpr == "2*ln(30)")
+
+        // Rational 1-var expressions in x and w include Bode & Pole-Zero quick actions
+        let ratX = parser.parse("(x + 5)/(x^2 + 75x + 7)")
+        #expect(ratX.suggestedActions.contains(where: { $0.kind == .bode }))
+        #expect(ratX.suggestedActions.contains(where: { $0.kind == .poleZero }))
+
+        let tfW = parser.parse("1/(1 + j*w*0.001)")
+        #expect(tfW.suggestedActions.contains(where: { $0.kind == .bode }))
+        #expect(tfW.suggestedActions.contains(where: { $0.kind == .poleZero }))
+    }
+
     @Test("Parser performance stays well under 0.2 ms per parse")
     func testParserPerformance() {
         let inputs = [

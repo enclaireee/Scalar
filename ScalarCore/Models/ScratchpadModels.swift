@@ -7,6 +7,12 @@ public struct ScratchpadLine: Identifiable, Codable, Sendable, Equatable {
     public var lastExact: String?
     public var lastLatex: String?
     public var lastNumeric: String?
+    public var lastRawValue: String?
+    public var lastPolar: String?
+    public var lastDB: String?
+    public var lastBases: BaseRepresentations?
+    public var lastKind: ResultKind?
+    public var lastPlotHint: PlotHint?
     public var lastError: String?
 
     public init(
@@ -15,6 +21,12 @@ public struct ScratchpadLine: Identifiable, Codable, Sendable, Equatable {
         lastExact: String? = nil,
         lastLatex: String? = nil,
         lastNumeric: String? = nil,
+        lastRawValue: String? = nil,
+        lastPolar: String? = nil,
+        lastDB: String? = nil,
+        lastBases: BaseRepresentations? = nil,
+        lastKind: ResultKind? = nil,
+        lastPlotHint: PlotHint? = nil,
         lastError: String? = nil
     ) {
         self.id = id
@@ -22,7 +34,50 @@ public struct ScratchpadLine: Identifiable, Codable, Sendable, Equatable {
         self.lastExact = lastExact
         self.lastLatex = lastLatex
         self.lastNumeric = lastNumeric
+        self.lastRawValue = lastRawValue
+        self.lastPolar = lastPolar
+        self.lastDB = lastDB
+        self.lastBases = lastBases
+        self.lastKind = lastKind
+        self.lastPlotHint = lastPlotHint
         self.lastError = lastError
+    }
+}
+
+public struct ScratchpadLineEvalOutput: Sendable, Equatable {
+    public var exact: String?
+    public var latex: String?
+    public var numeric: String?
+    public var rawValue: String?
+    public var polar: String?
+    public var db: String?
+    public var bases: BaseRepresentations?
+    public var kind: ResultKind?
+    public var plotHint: PlotHint?
+    public var error: String?
+
+    public init(
+        exact: String? = nil,
+        latex: String? = nil,
+        numeric: String? = nil,
+        rawValue: String? = nil,
+        polar: String? = nil,
+        db: String? = nil,
+        bases: BaseRepresentations? = nil,
+        kind: ResultKind? = nil,
+        plotHint: PlotHint? = nil,
+        error: String? = nil
+    ) {
+        self.exact = exact
+        self.latex = latex
+        self.numeric = numeric
+        self.rawValue = rawValue
+        self.polar = polar
+        self.db = db
+        self.bases = bases
+        self.kind = kind
+        self.plotHint = plotHint
+        self.error = error
     }
 }
 
@@ -50,6 +105,133 @@ public struct ScratchpadSheet: Identifiable, Codable, Sendable, Equatable {
     public var rawText: String {
         lines.map(\.input).joined(separator: "\n")
     }
+
+    public func exportMarkdown() -> String {
+        var out: [String] = ["# \(title)", ""]
+        for line in lines {
+            let trimmed = line.input.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { continue }
+
+            if trimmed.hasPrefix("#") {
+                let headingBody = trimmed.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces)
+                if !headingBody.isEmpty {
+                    if out.last != "" { out.append("") }
+                    out.append("## \(headingBody)")
+                    out.append("")
+                }
+                continue
+            }
+
+            if trimmed.hasPrefix("//") {
+                let commentBody = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                if !commentBody.isEmpty {
+                    out.append("*\(commentBody)*")
+                }
+                continue
+            }
+
+            if let err = line.lastError, !err.isEmpty {
+                out.append("- `\(trimmed)` — *Error: \(err)*")
+                continue
+            }
+
+            let exact = line.lastExact?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let numeric = line.lastNumeric?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            var entry = "- `\(trimmed)`"
+            if let exact, !exact.isEmpty {
+                if exact != trimmed {
+                    entry += " = `\(exact)`"
+                }
+                if let numeric, !numeric.isEmpty, numeric != exact {
+                    entry += " ≈ `\(numeric)`"
+                }
+            } else if let numeric, !numeric.isEmpty {
+                entry += " ≈ `\(numeric)`"
+            }
+
+            var extras: [String] = []
+            if let polar = line.lastPolar, !polar.isEmpty {
+                extras.append(polar)
+            }
+            if let db = line.lastDB, !db.isEmpty {
+                extras.append(db)
+            }
+            if let bases = line.lastBases {
+                extras.append(bases.hex)
+            }
+            if !extras.isEmpty {
+                entry += " (\(extras.joined(separator: ", ")))"
+            }
+
+            out.append(entry)
+        }
+        return out.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+    }
+
+    public func exportLatex() -> String {
+        var out: [String] = ["\\section*{\(Self.escapeLatexText(title))}", ""]
+        let parserOpts = ParserOptions(scratchpadMode: true)
+
+        for line in lines {
+            let trimmed = line.input.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { continue }
+
+            if trimmed.hasPrefix("#") {
+                let headingBody = trimmed.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces)
+                if !headingBody.isEmpty {
+                    out.append("\\subsection*{\(Self.escapeLatexText(headingBody))}")
+                }
+                continue
+            }
+
+            if trimmed.hasPrefix("//") {
+                let commentBody = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                if !commentBody.isEmpty {
+                    out.append("% \(commentBody)")
+                }
+                continue
+            }
+
+            if let err = line.lastError, !err.isEmpty {
+                out.append("% \(trimmed) -> Error: \(err)")
+                continue
+            }
+
+            let parsed = MathParser.parse(trimmed, options: parserOpts)
+            let lhsLatex = parsed.interpretedLatex.isEmpty
+                ? "\\texttt{\(Self.escapeLatexText(trimmed))}"
+                : parsed.interpretedLatex
+
+            if let resLatex = line.lastLatex?.trimmingCharacters(in: .whitespacesAndNewlines), !resLatex.isEmpty {
+                if resLatex == lhsLatex || parsed.functionAssignment?.params != nil {
+                    out.append("\\[ \(resLatex) \\]")
+                } else if let numeric = line.lastNumeric?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !numeric.isEmpty,
+                          let exact = line.lastExact?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          numeric != exact {
+                    out.append("\\[ \(lhsLatex) = \(resLatex) \\approx \\text{\(Self.escapeLatexText(numeric))} \\]")
+                } else {
+                    out.append("\\[ \(lhsLatex) = \(resLatex) \\]")
+                }
+            } else {
+                out.append("\\[ \(lhsLatex) \\]")
+            }
+        }
+        return out.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+    }
+
+    private static func escapeLatexText(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "\\", with: "\\textbackslash{}")
+            .replacingOccurrences(of: "{", with: "\\{")
+            .replacingOccurrences(of: "}", with: "\\}")
+            .replacingOccurrences(of: "_", with: "\\_")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "&", with: "\\&")
+            .replacingOccurrences(of: "#", with: "\\#")
+            .replacingOccurrences(of: "$", with: "\\$")
+    }
 }
 
 @Observable
@@ -61,6 +243,7 @@ public final class ScratchpadStore {
     public var activeSheetID: UUID?
 
     private let storageURL: URL
+    private var saveTask: Task<Void, Never>?
 
     public init(storageURL: URL? = nil) {
         if let storageURL {
@@ -130,7 +313,114 @@ public final class ScratchpadStore {
         guard let idx = sheets.firstIndex(where: { $0.id == sheetID }) else { return }
         sheets[idx].lines = lines.isEmpty ? [ScratchpadLine()] : lines
         sheets[idx].updatedAt = Date()
-        save()
+        scheduleSave()
+    }
+
+    public func updateLineInput(sheetID: UUID, lineID: UUID, input: String) {
+        guard let sheetIdx = sheets.firstIndex(where: { $0.id == sheetID }),
+              let lineIdx = sheets[sheetIdx].lines.firstIndex(where: { $0.id == lineID })
+        else { return }
+        sheets[sheetIdx].lines[lineIdx].input = input
+        sheets[sheetIdx].updatedAt = Date()
+        scheduleSave()
+    }
+
+    /// Updates ONLY evaluation output fields for matching line IDs, never overwriting `line.input`
+    /// so concurrent user typing is never clobbered.
+    public func applyEvalResults(sheetID: UUID, outputs: [UUID: ScratchpadLineEvalOutput]) {
+        guard let sheetIdx = sheets.firstIndex(where: { $0.id == sheetID }) else { return }
+        var changed = false
+        for i in sheets[sheetIdx].lines.indices {
+            let id = sheets[sheetIdx].lines[i].id
+            guard let out = outputs[id] else { continue }
+            sheets[sheetIdx].lines[i].lastExact = out.exact
+            sheets[sheetIdx].lines[i].lastLatex = out.latex
+            sheets[sheetIdx].lines[i].lastNumeric = out.numeric
+            sheets[sheetIdx].lines[i].lastRawValue = out.rawValue
+            sheets[sheetIdx].lines[i].lastPolar = out.polar
+            sheets[sheetIdx].lines[i].lastDB = out.db
+            sheets[sheetIdx].lines[i].lastBases = out.bases
+            sheets[sheetIdx].lines[i].lastKind = out.kind
+            sheets[sheetIdx].lines[i].lastPlotHint = out.plotHint
+            sheets[sheetIdx].lines[i].lastError = out.error
+            changed = true
+        }
+        if changed {
+            scheduleSave()
+        }
+    }
+
+    /// Deletes a line from the sheet, keeping at least one line (clearing it if it was the last).
+    /// Returns the ID of the neighboring line that should receive focus next.
+    @discardableResult
+    public func deleteLine(sheetID: UUID, lineID: UUID) -> UUID? {
+        guard let sheetIdx = sheets.firstIndex(where: { $0.id == sheetID }),
+              let lineIdx = sheets[sheetIdx].lines.firstIndex(where: { $0.id == lineID })
+        else { return nil }
+
+        if sheets[sheetIdx].lines.count <= 1 {
+            sheets[sheetIdx].lines[0].input = ""
+            sheets[sheetIdx].lines[0].lastExact = nil
+            sheets[sheetIdx].lines[0].lastLatex = nil
+            sheets[sheetIdx].lines[0].lastNumeric = nil
+            sheets[sheetIdx].lines[0].lastRawValue = nil
+            sheets[sheetIdx].lines[0].lastPolar = nil
+            sheets[sheetIdx].lines[0].lastDB = nil
+            sheets[sheetIdx].lines[0].lastBases = nil
+            sheets[sheetIdx].lines[0].lastKind = nil
+            sheets[sheetIdx].lines[0].lastPlotHint = nil
+            sheets[sheetIdx].lines[0].lastError = nil
+            sheets[sheetIdx].updatedAt = Date()
+            scheduleSave()
+            return sheets[sheetIdx].lines[0].id
+        }
+
+        sheets[sheetIdx].lines.remove(at: lineIdx)
+        sheets[sheetIdx].updatedAt = Date()
+        scheduleSave()
+        let focusIdx = max(0, lineIdx - 1)
+        return sheets[sheetIdx].lines[focusIdx].id
+    }
+
+    public func moveLine(sheetID: UUID, fromIndex: Int, toIndex: Int) {
+        guard let sheetIdx = sheets.firstIndex(where: { $0.id == sheetID }) else { return }
+        let count = sheets[sheetIdx].lines.count
+        guard fromIndex >= 0, fromIndex < count,
+              toIndex >= 0, toIndex < count,
+              fromIndex != toIndex
+        else { return }
+
+        let line = sheets[sheetIdx].lines.remove(at: fromIndex)
+        sheets[sheetIdx].lines.insert(line, at: toIndex)
+        sheets[sheetIdx].updatedAt = Date()
+        scheduleSave()
+    }
+
+    @discardableResult
+    public func duplicateLine(sheetID: UUID, lineID: UUID) -> ScratchpadLine? {
+        guard let sheetIdx = sheets.firstIndex(where: { $0.id == sheetID }),
+              let lineIdx = sheets[sheetIdx].lines.firstIndex(where: { $0.id == lineID })
+        else { return nil }
+
+        let src = sheets[sheetIdx].lines[lineIdx]
+        let copy = ScratchpadLine(
+            id: UUID(),
+            input: src.input,
+            lastExact: src.lastExact,
+            lastLatex: src.lastLatex,
+            lastNumeric: src.lastNumeric,
+            lastRawValue: src.lastRawValue,
+            lastPolar: src.lastPolar,
+            lastDB: src.lastDB,
+            lastBases: src.lastBases,
+            lastKind: src.lastKind,
+            lastPlotHint: src.lastPlotHint,
+            lastError: src.lastError
+        )
+        sheets[sheetIdx].lines.insert(copy, at: lineIdx + 1)
+        sheets[sheetIdx].updatedAt = Date()
+        scheduleSave()
+        return copy
     }
 
     public func updateRawText(sheetID: UUID, text: String) {
@@ -155,7 +445,18 @@ public final class ScratchpadStore {
         save()
     }
 
+    public func scheduleSave(delayMilliseconds: Int = 350) {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+            guard !Task.isCancelled else { return }
+            self?.save()
+        }
+    }
+
     public func save() {
+        saveTask?.cancel()
+        saveTask = nil
         do {
             let dir = storageURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

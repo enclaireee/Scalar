@@ -206,6 +206,154 @@ check("edge case: invalid JSON", (not r["ok"]) and r["error"] is not None, r)
 r, _ = rpc({"id": 39, "op": "eval", "expr": "sin(30)", "angleMode": "deg"})
 check("angleMode deg: sin(30) = 1/2", r["ok"] and r["exact"] == "1/2", r)
 
+# 12. User-defined functions, complex vars, and enhanced transfer function inspection
+sinc_funcs = {"f": {"params": ["x"], "body": "sin(x)/x"}}
+r, _ = rpc({"id": 42, "op": "eval", "expr": "f(2)", "funcs": sinc_funcs})
+check("user func eval f(2) = sin(2)/2", r["ok"] and abs(r["numericValue"] - math.sin(2.0) / 2.0) < 1e-9, r)
+
+r, _ = rpc({"id": 43, "op": "eval", "expr": "diff(f(x), x)", "funcs": sinc_funcs})
+check("user func diff(f(x), x)", r["ok"] and "cos(x)" in r["exact"] and "sin(x)" in r["exact"], r)
+
+r, _ = rpc({"id": 44, "op": "plot2d", "expr": "f(x)", "var": "x", "xMin": -5, "xMax": 5, "samples": 100, "funcs": sinc_funcs})
+check("user func plot2d f(x)", r["ok"] and len(r["points"]) >= 90, r)
+
+tf_funcs = {"H": {"params": ["s"], "body": "1/(1 + s*R*C)"}}
+tf_vars = {"R": "4700", "C": "1e-7"}
+r, _ = rpc({"id": 45, "op": "inspect", "expr": "H(s)", "vars": tf_vars, "funcs": tf_funcs})
+items_by_label = {it["label"]: it["exact"] for it in r.get("items", [])}
+check("inspect user func H(s) has Stability=BIBO Stable, Poles, Zeros, DC Gain",
+      r["ok"] and items_by_label.get("Stability") == "BIBO Stable" and "Poles" in items_by_label and "Zeros" in items_by_label and items_by_label.get("DC Gain") == "1",
+      items_by_label)
+
+r, _ = rpc({"id": 46, "op": "bode", "expr": "H(s)", "var": "s", "vars": tf_vars, "funcs": tf_funcs, "fMin": 1, "fMax": 1e6, "samples": 300})
+check("bode user func H(s) cutoffHz ~ 338.6 Hz",
+      r["ok"] and r["cutoffHz"] is not None and abs(r["cutoffHz"] - expected_fc) / expected_fc < 0.02,
+      {"cutoffHz": r.get("cutoffHz"), "expected": expected_fc})
+
+r, _ = rpc({"id": 47, "op": "polezero", "expr": "H(s)", "var": "s", "vars": tf_vars, "funcs": tf_funcs})
+expected_pole = -1.0 / (4700.0 * 1e-7)
+check("polezero user func H(s)",
+      r["ok"] and len(r["poles"]) == 1 and abs(r["poles"][0][0] - expected_pole) / abs(expected_pole) < 1e-6,
+      r)
+
+r, _ = rpc({"id": 48, "op": "inspect", "expr": "1/(s - 5)"})
+stab_unstable = {it["label"]: it["exact"] for it in r.get("items", [])}.get("Stability")
+check("inspect unstable TF -> Unstable", r["ok"] and stab_unstable == "Unstable", r)
+
+r, _ = rpc({"id": 49, "op": "inspect", "expr": "1/(s^2 + 4)"})
+stab_marginal = {it["label"]: it["exact"] for it in r.get("items", [])}.get("Stability")
+check("inspect marginally stable TF -> Marginally Stable", r["ok"] and stab_marginal == "Marginally Stable", r)
+
+r, _ = rpc({"id": 50, "op": "eval", "expr": "rec(1)", "funcs": {"rec": {"params": ["x"], "body": "rec(x) + 1"}}})
+check("user func infinite recursion guard", (not r["ok"]) and "depth" in (r.get("error") or "").lower(), r)
+
+r, _ = rpc({"id": 51, "op": "eval", "expr": "Z1 + Z2", "vars": {"Z1": "3 + 4j", "Z2": "1 - 2*j"}})
+check("complex expressions in vars", r["ok"] and r["isComplex"] and abs(r["numericValue"] - 4.0) < 1e-9 and abs(r["imagValue"] - 2.0) < 1e-9, r)
+
+# 13. Logarithms, exact log simplification, LaTeX formatting, and log/exp equation solving
+r, _ = rpc({"id": 52, "op": "eval", "expr": "log(100)"})
+check("log(100) = 2", r["ok"] and r["exact"] == "2", r)
+
+r, _ = rpc({"id": 53, "op": "eval", "expr": "log(1000)"})
+check("log(1000) = 3", r["ok"] and r["exact"] == "3", r)
+
+r, _ = rpc({"id": 54, "op": "eval", "expr": "log(0.01)"})
+check("log(0.01) = -2", r["ok"] and r["exact"] == "-2", r)
+
+r, _ = rpc({"id": 55, "op": "eval", "expr": "log(10^x)"})
+check("log(10^x) = x", r["ok"] and r["exact"] == "x", r)
+
+r, _ = rpc({"id": 56, "op": "eval", "expr": "log2(8)"})
+check("log2(8) = 3", r["ok"] and r["exact"] == "3", r)
+
+r, _ = rpc({"id": 57, "op": "eval", "expr": "log2(1/4)"})
+check("log2(1/4) = -2", r["ok"] and r["exact"] == "-2", r)
+
+r, _ = rpc({"id": 58, "op": "eval", "expr": "log2(2^x)"})
+check("log2(2^x) = x", r["ok"] and r["exact"] == "x", r)
+
+r, _ = rpc({"id": 59, "op": "eval", "expr": "log(27, 3)"})
+check("log(27, 3) = 3", r["ok"] and r["exact"] == "3", r)
+
+r, _ = rpc({"id": 60, "op": "eval", "expr": "log(1/9, 3)"})
+check("log(1/9, 3) = -2", r["ok"] and r["exact"] == "-2", r)
+
+r, _ = rpc({"id": 61, "op": "eval", "expr": "log(b^x, b)"})
+check("log(b^x, b) = x", r["ok"] and r["exact"] == "x", r)
+
+r, _ = rpc({"id": 62, "op": "eval", "expr": "ln(1/e)"})
+check("ln(1/e) = -1", r["ok"] and r["exact"] == "-1", r)
+
+r, _ = rpc({"id": 63, "op": "eval", "expr": "ln(e^(-k))"})
+check("ln(e^(-k)) = -k", r["ok"] and r["exact"] == "-k", r)
+
+r, _ = rpc({"id": 64, "op": "eval", "expr": "log2(5)"})
+check("log2(5) latex formatting", r["ok"] and r["latex"] == "\\log_{2}\\left(5\\right)" and abs(r["numericValue"] - math.log2(5.0)) < 1e-9, r)
+
+r, _ = rpc({"id": 65, "op": "eval", "expr": "log(5, 3)"})
+check("log(5, 3) latex formatting", r["ok"] and r["latex"] == "\\log_{3}\\left(5\\right)" and abs(r["numericValue"] - math.log(5.0) / math.log(3.0)) < 1e-9, r)
+
+r, _ = rpc({"id": 66, "op": "eval", "expr": "solve(log(x) = 3, x)"})
+check("solve(log(x) = 3, x) = [1000]", r["ok"] and r["exact"] == "[1000]", r)
+
+r, _ = rpc({"id": 67, "op": "eval", "expr": "solve(ln(x) = 2, x)"})
+check("solve(ln(x) = 2, x) = [e^2]", r["ok"] and r["exact"] == "[e^2]", r)
+
+r, _ = rpc({"id": 68, "op": "eval", "expr": "solve(ln(2*x - 1) = 0, x)"})
+check("solve(ln(2*x - 1) = 0, x) = [1]", r["ok"] and r["exact"] == "[1]", r)
+
+r, _ = rpc({"id": 69, "op": "eval", "expr": "solve(log2(x) = 5, x)"})
+check("solve(log2(x) = 5, x) = [32]", r["ok"] and r["exact"] == "[32]", r)
+
+r, _ = rpc({"id": 70, "op": "eval", "expr": "solve(log(x, 3) = 4, x)"})
+check("solve(log(x, 3) = 4, x) = [81]", r["ok"] and r["exact"] == "[81]", r)
+
+r, _ = rpc({"id": 71, "op": "eval", "expr": "solve(exp(2*x) = 5, x)"})
+check("solve(exp(2*x) = 5, x)", r["ok"] and "ln(5)" in r["exact"] and "2" in r["exact"], r)
+
+r, _ = rpc({"id": 72, "op": "eval", "expr": "solve(e^(x - 1) = 1, x)"})
+check("solve(e^(x - 1) = 1, x) = [1]", r["ok"] and r["exact"] == "[1]", r)
+
+# 14. Universal 1-variable transfer functions (x, w, omega, f) + clean fraction LaTeX
+r, _ = rpc({"id": 73, "op": "eval", "expr": "(x + 5)/(x^2 + 75*x + 7)"})
+check("clean fraction latex without redundant outer parens",
+      r["ok"] and "\\frac{" in r["latex"] and "\\frac{\\left(" not in r["latex"], r)
+
+r, _ = rpc({"id": 74, "op": "bode", "expr": "(x + 5)/(x^2 + 75*x + 7)", "var": "x", "fMin": 0.001, "fMax": 1e3, "samples": 100})
+check("bode on x-variable rational TF", r["ok"] and len(r["freqs"]) == 100, r)
+
+r, _ = rpc({"id": 75, "op": "polezero", "expr": "(x + 5)/(x^2 + 75*x + 7)", "var": "x"})
+check("polezero on x-variable rational TF", r["ok"] and len(r["poles"]) == 2 and len(r["zeros"]) == 1 and abs(r["zeros"][0][0] + 5.0) < 1e-6, r)
+
+r, _ = rpc({"id": 76, "op": "inspect", "expr": "(x + 5)/(x^2 + 75*x + 7)"})
+x_items = {it["label"]: it["exact"] for it in r.get("items", [])}
+check("inspect on x-variable rational TF includes Stability, Poles, Zeros, Derivative",
+      r["ok"] and x_items.get("Stability") == "BIBO Stable" and "Poles" in x_items and "Zeros" in x_items and "Derivative" in x_items, x_items)
+
+expected_w_fc = 1.0 / (2.0 * math.pi * 0.001)
+r, _ = rpc({"id": 77, "op": "bode", "expr": "1/(1 + i*w*0.001)", "var": "w", "fMin": 1, "fMax": 1e5, "samples": 200})
+check("bode on w-variable TF cutoffHz ~ 159.15 Hz",
+      r["ok"] and r["cutoffHz"] is not None and abs(r["cutoffHz"] - expected_w_fc) / expected_w_fc < 0.03,
+      {"cutoffHz": r.get("cutoffHz"), "expected": expected_w_fc})
+
+r, _ = rpc({"id": 78, "op": "polezero", "expr": "1/(1 + i*w*0.001)", "var": "w"})
+check("polezero on w-variable TF -> pole at -1000",
+      r["ok"] and len(r["poles"]) == 1 and abs(r["poles"][0][0] + 1000.0) < 1e-5, r)
+
+r, _ = rpc({"id": 79, "op": "bode", "expr": "1/(1 + i*2*pi*f*0.001)", "var": "f", "fMin": 1, "fMax": 1e5, "samples": 200})
+check("bode on f-variable TF cutoffHz ~ 159.15 Hz",
+      r["ok"] and r["cutoffHz"] is not None and abs(r["cutoffHz"] - expected_w_fc) / expected_w_fc < 0.03,
+      {"cutoffHz": r.get("cutoffHz"), "expected": expected_w_fc})
+
+r, _ = rpc({"id": 80, "op": "polezero", "expr": "1/(1 + i*2*pi*f*0.001)", "var": "f"})
+check("polezero on f-variable TF -> pole at -1000",
+      r["ok"] and len(r["poles"]) == 1 and abs(r["poles"][0][0] + 1000.0) < 1e-5, r)
+
+r, _ = rpc({"id": 81, "op": "inspect", "expr": "1/(1 + i*w*0.001)"})
+w_items = {it["label"]: it["exact"] for it in r.get("items", [])}
+check("inspect on w-variable TF includes Stability, Poles, DC Gain",
+      r["ok"] and w_items.get("Stability") == "BIBO Stable" and w_items.get("DC Gain") == "1" and "Poles" in w_items, w_items)
+
 # Measure RSS of running process
 rss_kb = int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(proc.pid)], text=True).strip())
 rss_mb = rss_kb / 1024.0

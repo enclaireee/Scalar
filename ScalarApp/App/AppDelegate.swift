@@ -9,8 +9,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var _viewModel: ScalarViewModel?
     private var statusItem: NSStatusItem?
     private var panelController: FloatingPanelController?
+    private var workbenchControllers: [WorkbenchWindowController] = []
     private var hotKeyManager: GlobalHotKeyManager?
     private var settingsWindow: NSWindow?
+    private var settingsHostingController: NSViewController?
     private var aboutWindow: NSWindow?
     private var updateWindow: NSWindow?
     private var statusMenu: NSMenu?
@@ -21,12 +23,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return existing
         }
         let vm = ScalarViewModel(settings: settings)
+        vm.onOpenWorkbench = { [weak self] expr, plotTab in
+            self?.openWorkbenchWindow(fromQuickExpr: expr, openPlotTab: plotTab, forceNewWindow: false)
+        }
         _viewModel = vm
         return vm
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        applyDockIconPolicy(showDockIcon: settings.showDockIcon)
+        updateActivationPolicy()
         applyTheme(settings.theme)
 
         setupMainMenu()
@@ -40,18 +45,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            if let existing = frontmostWorkbenchController() {
+                existing.showAndFocus()
+            } else {
+                openWorkbenchWindow(forceNewWindow: false)
+            }
+        } else if let existing = frontmostWorkbenchController() {
+            existing.showAndFocus()
+        }
+        return true
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         hotKeyManager?.unregister()
         _viewModel?.shutdownEngine()
     }
 
-    // MARK: - Standard macOS Application & Edit Menu
+    // MARK: - Native macOS Main Menu (Scalar / File / Edit / Window)
 
     private func setupMainMenu() {
         let mainMenu = NSMenu()
 
+        // Scalar (Application Menu)
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu(title: "Scalar")
+
         let aboutItem = NSMenuItem(title: "About Scalar", action: #selector(openAboutAction), keyEquivalent: "")
         aboutItem.target = self
         appMenu.addItem(aboutItem)
@@ -68,6 +88,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         appMenu.addItem(.separator())
 
+        let hideItem = NSMenuItem(title: "Hide Scalar", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(hideItem)
+
+        let hideOthersItem = NSMenuItem(title: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthersItem.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(hideOthersItem)
+
+        let showAllItem = NSMenuItem(title: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(showAllItem)
+
+        appMenu.addItem(.separator())
+
         let quitItem = NSMenuItem(title: "Quit Scalar", action: #selector(quitAction), keyEquivalent: "q")
         quitItem.target = self
         appMenu.addItem(quitItem)
@@ -75,7 +107,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
-        // Standard Edit menu so ⌘C / ⌘V / ⌘X / ⌘A / ⌘Z work cleanly in Settings & About windows
+        // File Menu
+        let fileMenuItem = NSMenuItem()
+        let fileMenu = NSMenu(title: "File")
+
+        let newWindowItem = NSMenuItem(title: "New Workbench Window", action: #selector(newWorkbenchWindowAction), keyEquivalent: "n")
+        newWindowItem.target = self
+        fileMenu.addItem(newWindowItem)
+
+        let toggleQuickItem = NSMenuItem(title: "Toggle Quick Bar", action: #selector(togglePanelAction), keyEquivalent: "")
+        toggleQuickItem.target = self
+        fileMenu.addItem(toggleQuickItem)
+
+        fileMenu.addItem(.separator())
+
+        let closeWindowItem = NSMenuItem(title: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileMenu.addItem(closeWindowItem)
+
+        fileMenuItem.submenu = fileMenu
+        mainMenu.addItem(fileMenuItem)
+
+        // Standard Edit Menu so ⌘C / ⌘V / ⌘X / ⌘A / ⌘Z work cleanly across all windows
         let editMenuItem = NSMenuItem()
         let editMenu = NSMenu(title: "Edit")
         editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
@@ -88,7 +140,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
 
+        // Window Menu
+        let windowMenuItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowMenu.addItem(.separator())
+        windowMenu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        windowMenuItem.submenu = windowMenu
+        mainMenu.addItem(windowMenuItem)
+
         NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
     }
 
     // MARK: - Menu Bar Status Item
@@ -108,13 +171,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
-        let toggleItem = NSMenuItem(title: "Toggle Scalar", action: #selector(togglePanelAction), keyEquivalent: "")
+        let toggleItem = NSMenuItem(title: "Toggle Quick Bar", action: #selector(togglePanelAction), keyEquivalent: "")
         toggleItem.target = self
         menu.addItem(toggleItem)
 
         let workbenchItem = NSMenuItem(title: "Open Workbench", action: #selector(openWorkbenchAction), keyEquivalent: "")
         workbenchItem.target = self
         menu.addItem(workbenchItem)
+
+        let newWorkbenchItem = NSMenuItem(title: "New Workbench Window", action: #selector(newWorkbenchWindowAction), keyEquivalent: "")
+        newWorkbenchItem.target = self
+        menu.addItem(newWorkbenchItem)
 
         menu.addItem(.separator())
 
@@ -174,12 +241,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openWorkbenchAction() {
-        let vm = viewModel
-        vm.isComprehensiveMode = true
-        let controller = ensurePanelController()
-        controller.setComprehensiveMode(true, animated: false)
-        controller.show()
-        vm.evaluateActiveSheet()
+        openWorkbenchWindow(forceNewWindow: false)
+    }
+
+    @objc private func newWorkbenchWindowAction() {
+        openWorkbenchWindow(forceNewWindow: true)
     }
 
     @objc private func checkForUpdatesAction() {
@@ -198,7 +264,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.terminate(nil)
     }
 
-    // MARK: - Floating NSPanel (Lazy)
+    // MARK: - Multi-Window Workbench Management
+
+    func openWorkbenchWindow(
+        fromQuickExpr: String? = nil,
+        openPlotTab: ScalarViewModel.PlotTab? = nil,
+        forceNewWindow: Bool = false
+    ) {
+        // Dismiss Quick Mode spotlight bar when transitioning into Workbench.
+        if panelController?.isVisible == true {
+            panelController?.hide()
+        }
+
+        let trimmedExpr = fromQuickExpr?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if !forceNewWindow, let existing = frontmostWorkbenchController() {
+            updateActivationPolicy()
+            if let expr = trimmedExpr, !expr.isEmpty {
+                existing.viewModel.acceptFromQuickMode(expr: expr, openPlotTab: openPlotTab)
+            } else if let openPlotTab {
+                existing.viewModel.acceptFromQuickMode(expr: "", openPlotTab: openPlotTab)
+            }
+            existing.showAndFocus()
+            return
+        }
+
+        let workbenchVM = viewModel.makeWorkbenchViewModel()
+        let referenceWindow = frontmostWorkbenchController()?.window
+
+        let controller = WorkbenchWindowController(
+            viewModel: workbenchVM,
+            cascadeFrom: referenceWindow,
+            onNewWindow: { [weak self] in
+                self?.openWorkbenchWindow(forceNewWindow: true)
+            },
+            onOpenSettings: { [weak self] in
+                self?.openSettingsWindow()
+            },
+            onClose: { [weak self] closedController in
+                self?.handleWorkbenchWindowClosed(closedController)
+            }
+        )
+
+        workbenchControllers.append(controller)
+        updateActivationPolicy()
+
+        if let expr = trimmedExpr, !expr.isEmpty {
+            workbenchVM.acceptFromQuickMode(expr: expr, openPlotTab: openPlotTab)
+        } else if let openPlotTab {
+            workbenchVM.acceptFromQuickMode(expr: "", openPlotTab: openPlotTab)
+        } else {
+            workbenchVM.evaluateActiveSheet()
+        }
+
+        controller.showAndFocus()
+    }
+
+    private func frontmostWorkbenchController() -> WorkbenchWindowController? {
+        for window in NSApp.orderedWindows where window.isVisible && !window.isMiniaturized {
+            if let match = workbenchControllers.first(where: { $0.window === window }) {
+                return match
+            }
+        }
+        for window in NSApp.orderedWindows {
+            if let match = workbenchControllers.first(where: { $0.window === window }) {
+                return match
+            }
+        }
+        return workbenchControllers.last
+    }
+
+    private func handleWorkbenchWindowClosed(_ controller: WorkbenchWindowController) {
+        workbenchControllers.removeAll { $0 === controller }
+        updateActivationPolicy()
+    }
+
+    // MARK: - Floating Quick Mode NSPanel (Lazy)
 
     @discardableResult
     private func ensurePanelController() -> FloatingPanelController {
@@ -208,8 +349,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let vm = viewModel
         let rootView = MainPanelView(
             vm: vm,
-            onSetComprehensiveMode: { [weak self] expanded in
-                self?.panelController?.setComprehensiveMode(expanded, animated: true)
+            onExpand: { [weak self] expr, plotTab in
+                self?.openWorkbenchWindow(fromQuickExpr: expr, openPlotTab: plotTab, forceNewWindow: false)
             },
             onUpdateQuickHeight: { [weak self] height in
                 self?.panelController?.setQuickHeight(height, animated: true)
@@ -237,7 +378,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return controller
     }
 
-    // MARK: - Global Hotkey
+    // MARK: - Global Hotkey (Always Toggles Quick Mode Independently)
 
     private func setupGlobalHotKey() {
         let manager = GlobalHotKeyManager { [weak self] in
@@ -259,35 +400,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func openSettingsWindow() {
         if let existing = settingsWindow {
+            if existing.isMiniaturized {
+                existing.deminiaturize(nil)
+            }
             existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
         }
 
+        let vm = viewModel
         let settingsView = SettingsView(
-            settings: viewModel.settings,
+            vm: vm,
+            settings: vm.settings,
             updater: updater,
             onHotKeyChanged: { [weak self] keyCode, mods in
                 self?.updateGlobalHotKey(keyCode: keyCode, modifiers: mods)
             },
-            onDockIconChanged: { [weak self] showDock in
-                self?.applyDockIconPolicy(showDockIcon: showDock)
+            onDockIconChanged: { [weak self] _ in
+                self?.updateActivationPolicy()
             },
             onThemeChanged: { [weak self] theme in
                 self?.applyTheme(theme)
             },
             onRestartEngine: { [weak self] in
                 self?.viewModel.restartEngine()
-            },
-            engineStatusText: viewModel.engineStatusText
+            }
         )
 
+        let defaultSize = NSSize(width: 660, height: 490)
         let hosting = NSHostingController(rootView: settingsView)
-        let window = NSWindow(contentViewController: hosting)
-        window.title = "Scalar Settings"
-        window.styleMask = [.titled, .closable, .miniaturizable]
-        window.toolbarStyle = .preference
+        hosting.safeAreaRegions = []
+        hosting.sizingOptions = []
+        hosting.view.wantsLayer = true
+        hosting.view.layer?.backgroundColor = NSColor.clear.cgColor
+        hosting.view.autoresizingMask = [.width, .height]
+        self.settingsHostingController = hosting
+
+        let window = WorkbenchWindow(
+            contentRect: NSRect(origin: .zero, size: defaultSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        let toolbar = NSToolbar(identifier: "ScalarSettingsToolbar")
+        toolbar.showsBaselineSeparator = false
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .none
+        window.title = "Settings"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.minSize = NSSize(width: 620, height: 440)
+        window.isMovableByWindowBackground = false
         window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+
+        let backdropView = NSVisualEffectView(frame: NSRect(origin: .zero, size: defaultSize))
+        backdropView.material = .underWindowBackground
+        backdropView.blendingMode = .behindWindow
+        backdropView.state = .followsWindowActiveState
+        backdropView.autoresizingMask = [.width, .height]
+
+        hosting.view.frame = backdropView.bounds
+        backdropView.addSubview(hosting.view)
+        window.contentView = backdropView
+
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -355,10 +532,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - Appearance & Dock Icon Policy
+    // MARK: - Appearance & Smart Dock Activation Policy
 
-    func applyDockIconPolicy(showDockIcon: Bool) {
-        NSApp.setActivationPolicy(showDockIcon ? .regular : .accessory)
+    /// Automatically promotes Scalar to `.regular` (Dock icon + `⌘Tab` + app menu bar) whenever
+    /// at least one Workbench window is open or the user opted into "Always Show Icon in Dock",
+    /// and returns cleanly to `.accessory` (menu-bar only) when all Workbench windows close.
+    func updateActivationPolicy() {
+        let shouldBeRegular = !workbenchControllers.isEmpty || settings.showDockIcon
+        let targetPolicy: NSApplication.ActivationPolicy = shouldBeRegular ? .regular : .accessory
+        if NSApp.activationPolicy() != targetPolicy {
+            NSApp.setActivationPolicy(targetPolicy)
+        }
     }
 
     func applyTheme(_ theme: AppTheme) {

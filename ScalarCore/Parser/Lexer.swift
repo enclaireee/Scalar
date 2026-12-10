@@ -59,6 +59,15 @@ internal enum Lexer {
         "polar", "rect", "bode", "polezero", "plot"
     ]
 
+    private static let bareFuncNumberPrefixes: [String] = [
+        "asinh", "acosh", "atanh",
+        "asin", "acos", "atan",
+        "sinh", "cosh", "tanh",
+        "sqrt", "cbrt",
+        "sin", "cos", "tan",
+        "exp", "log", "abs", "ln"
+    ]
+
     static let knownConstants: Set<String> = [
         "pi", "inf", "infinity", "tau", "phi", "ans", "true", "false"
     ]
@@ -235,6 +244,18 @@ internal enum Lexer {
                     }
                 }
 
+                // Bare function + number without space or parens (e.g., ln30, ln3.5, log100, sin30, cos45, sqrt16, exp2)
+                if !options.knownVariables.contains(word),
+                   !options.knownFunctions.contains(word),
+                   let splitFnNum = trySplitBareFuncNumber(word: word, chars: chars, nextIndex: &i, options: options) {
+                    tokens.append(Token(kind: .ident(splitFnNum.funcName), precededBySpace: sawSpace))
+                    tokens.append(Token(kind: .number(raw: splitFnNum.numRaw, value: splitFnNum.numValue, siPrefix: splitFnNum.siPrefix), precededBySpace: false))
+                    if splitFnNum.hasTrailingDeg {
+                        tokens.append(Token(kind: .ident("deg"), precededBySpace: false))
+                    }
+                    continue
+                }
+
                 // Smart identifier splitting for implicit multiplication (e.g. jwC -> j, w, C; xy -> x, y)
                 let split = splitIdentifier(word, options: options)
                 for (idx, part) in split.enumerated() {
@@ -295,6 +316,96 @@ internal enum Lexer {
         return tokens
     }
 
+    private static func trySplitBareFuncNumber(
+        word: String,
+        chars: [Character],
+        nextIndex i: inout Int,
+        options: ParserOptions
+    ) -> (funcName: String, numRaw: String, numValue: Double, siPrefix: String?, hasTrailingDeg: Bool)? {
+        let lower = word.lowercased()
+
+        for prefix in bareFuncNumberPrefixes {
+            guard lower.hasPrefix(prefix), lower.count > prefix.count else { continue }
+            let tail = String(word.dropFirst(prefix.count))
+            guard let first = tail.first, first.isNumber else { continue }
+
+            // Special handling for `log2` and `log10`:
+            // Keep as `log2`/`log10` function when followed by an argument (`(`, `^`, digit, or letter),
+            // UNLESS immediately followed by `.digits` (e.g. `log2.5` -> `log(2.5)`).
+            if lower == "log2" || lower == "log10" {
+                let hasDecimalTail = (i < chars.count && chars[i] == "." && i + 1 < chars.count && chars[i + 1].isNumber)
+                if !hasDecimalTail {
+                    var j = i
+                    while j < chars.count && chars[j].isWhitespace { j += 1 }
+                    if j < chars.count {
+                        let nextCh = chars[j]
+                        if nextCh == "(" || nextCh == "^" || nextCh.isNumber || nextCh.isLetter {
+                            return nil
+                        }
+                    }
+                }
+            }
+
+            // Parse numeric tail: digits, optional trailing "deg" (e.g. sin30deg / sin30°), or optional SI prefix (e.g. log10k)
+            var digitsPart = tail
+            var siPrefix: String? = nil
+            var siMult: Double = 1.0
+            var hasTrailingDeg = false
+
+            if digitsPart.lowercased().hasSuffix("deg") && digitsPart.count > 3 {
+                let candidate = String(digitsPart.dropLast(3))
+                if candidate.allSatisfy(\.isNumber) {
+                    digitsPart = candidate
+                    hasTrailingDeg = true
+                }
+            }
+
+            if !hasTrailingDeg && !digitsPart.allSatisfy(\.isNumber) {
+                if options.enableSIPrefixes,
+                   digitsPart.count >= 2,
+                   let lastCh = digitsPart.last,
+                   let mult = siMultipliers[lastCh],
+                   digitsPart.dropLast().allSatisfy(\.isNumber) {
+                    digitsPart = String(digitsPart.dropLast())
+                    siPrefix = String(lastCh)
+                    siMult = mult
+                } else {
+                    continue
+                }
+            }
+
+            var numStr = digitsPart
+            // Check for decimal continuation right after the word (e.g. `ln3.5`, `log2.5`, `sin30.5deg`)
+            if siPrefix == nil && !hasTrailingDeg && i < chars.count && chars[i] == "." && i + 1 < chars.count && chars[i + 1].isNumber {
+                i += 1 // consume '.'
+                numStr.append(".")
+                while i < chars.count && chars[i].isNumber {
+                    numStr.append(chars[i])
+                    i += 1
+                }
+                // Optional SI prefix or "deg" right after decimal digits
+                if i < chars.count && chars[i].isLetter {
+                    var wEnd = i
+                    while wEnd < chars.count && chars[wEnd].isLetter { wEnd += 1 }
+                    let suffixWord = String(chars[i..<wEnd])
+                    if suffixWord.lowercased() == "deg" {
+                        hasTrailingDeg = true
+                        i = wEnd
+                    } else if options.enableSIPrefixes, suffixWord.count == 1, let ch = suffixWord.first, let mult = siMultipliers[ch] {
+                        siPrefix = suffixWord
+                        siMult = mult
+                        i = wEnd
+                    }
+                }
+            }
+
+            guard let baseVal = Double(numStr) else { continue }
+            return (prefix, numStr, baseVal * siMult, siPrefix, hasTrailingDeg)
+        }
+
+        return nil
+    }
+
     private static func isLikelyUnitContext(word: String, chars: [Character], nextIndex: Int) -> Bool {
         // Avoid treating "V" in "V(t)" as a unit
         if nextIndex < chars.count && chars[nextIndex] == "(" {
@@ -311,6 +422,7 @@ internal enum Lexer {
             || knownConstants.contains(word.lowercased())
             || greekLetters.contains(word)
             || options.knownVariables.contains(word)
+            || options.knownFunctions.contains(word)
             || word.contains("_")
             || word == "deg" || word == "rad" || word == "to" || word == "in" || word == "from"
             || word == "hex" || word == "bin" || word == "oct" || word == "dec"

@@ -101,7 +101,9 @@ static ExprPtr parseDecimalToExpr(const std::string& numStr) {
     return Expr::makeReal(std::stod(numStr));
 }
 
-static std::vector<Token> tokenize(const std::string& s, const std::set<std::string>& knownVars) {
+static std::vector<Token> tokenize(const std::string& s,
+                                   const std::set<std::string>& knownVars,
+                                   const std::set<std::string>& knownFuncs) {
     std::vector<Token> toks;
     size_t i = 0;
     const size_t n = s.size();
@@ -189,7 +191,7 @@ static std::vector<Token> tokenize(const std::string& s, const std::set<std::str
                 bool nextIsIdent = (i + 1 < n) && (std::isalnum(static_cast<unsigned char>(s[i + 1])) || s[i + 1] == '_');
                 if (!nextIsIdent) {
                     std::string oneChar(1, sc);
-                    if (knownVars.count(oneChar) == 0) {
+                    if (knownVars.count(oneChar) == 0 && knownFuncs.count(oneChar) == 0) {
                         if (sc == 'k') { siExp = 3; suffixLen = 1; }
                         else if (sc == 'M') { siExp = 6; suffixLen = 1; }
                         else if (sc == 'G') { siExp = 9; suffixLen = 1; }
@@ -279,8 +281,11 @@ static std::vector<Token> tokenize(const std::string& s, const std::set<std::str
 
 class Parser {
 public:
-    Parser(std::vector<Token> toks, const std::set<std::string>& knownVars, bool degMode)
-        : toks_(std::move(toks)), knownVars_(knownVars), degMode_(degMode) {}
+    Parser(std::vector<Token> toks,
+           const std::set<std::string>& knownVars,
+           bool degMode,
+           const std::set<std::string>& knownFuncs)
+        : toks_(std::move(toks)), knownVars_(knownVars), knownFuncs_(knownFuncs), degMode_(degMode) {}
 
     ExprPtr parse() {
         ExprPtr e = parseEquation();
@@ -293,6 +298,7 @@ public:
 private:
     std::vector<Token> toks_;
     const std::set<std::string>& knownVars_;
+    const std::set<std::string>& knownFuncs_;
     bool degMode_;
     size_t pos_ = 0;
 
@@ -406,22 +412,54 @@ private:
         if (t.kind == TokKind::Ident) {
             std::string name = consume().text;
 
-            // Normalize function aliases
-            if (name == "arcsin") name = "asin";
-            else if (name == "arccos") name = "acos";
-            else if (name == "arctan") name = "atan";
-            else if (name == "deriv") name = "diff";
-            else if (name == "lim") name = "limit";
-            else if (name == "invlaplace") name = "ilaplace";
-            else if (name == "tr") name = "trace";
-            else if (name == "N") name = "evalf";
-            else if (name == "comb") name = "nCr";
-            else if (name == "perm") name = "nPr";
+            // Normalize function aliases (only when not shadowed by a user-defined function)
+            bool isUserFunc = knownFuncs_.count(name) > 0;
+            if (!isUserFunc) {
+                if (name == "arcsin") name = "asin";
+                else if (name == "arccos") name = "acos";
+                else if (name == "arctan") name = "atan";
+                else if (name == "deriv") name = "diff";
+                else if (name == "lim") name = "limit";
+                else if (name == "invlaplace") name = "ilaplace";
+                else if (name == "tr") name = "trace";
+                else if (name == "N") name = "evalf";
+                else if (name == "comb") name = "nCr";
+                else if (name == "perm") name = "nPr";
+                else if (name == "LN" || name == "Ln") name = "ln";
+                else if (name == "LOG" || name == "Log") name = "log";
+                else if (name == "LOG10" || name == "Log10") name = "log10";
+                else if (name == "LOG2" || name == "Log2") name = "log2";
+            }
+
+            // Subscripted base logarithm: log_2(8), log_10(100), log_b(x)
+            if (!isUserFunc && name.size() > 4 &&
+                (name.rfind("log_", 0) == 0 || name.rfind("LOG_", 0) == 0 || name.rfind("Log_", 0) == 0) &&
+                peek().kind == TokKind::LParen) {
+                std::string baseRaw = name.substr(4);
+                consume(); // '('
+                std::vector<ExprPtr> args;
+                if (peek().kind != TokKind::RParen) {
+                    args.push_back(parseEquation());
+                    while (match(TokKind::Comma)) {
+                        args.push_back(parseEquation());
+                    }
+                }
+                if (!match(TokKind::RParen)) {
+                    throw std::runtime_error("Expected ')' after arguments to " + name);
+                }
+                if (args.size() == 1) {
+                    if (baseRaw == "2") return Expr::makeFunc("log2", std::move(args));
+                    if (baseRaw == "10") return Expr::makeFunc("log10", std::move(args));
+                    ExprPtr baseExpr = parseExpr(baseRaw, knownVars_, degMode_, knownFuncs_);
+                    return Expr::makeFunc("log", {args[0], baseExpr});
+                }
+                return Expr::makeFunc(name, std::move(args));
+            }
 
             // Function call?
-            if (peek().kind == TokKind::LParen && (isKnownFunc(name) || knownVars_.count(name) == 0)) {
+            if (peek().kind == TokKind::LParen && (isKnownFunc(name) || isUserFunc || knownVars_.count(name) == 0)) {
                 // Distinguish f(x) vs x(x+1): single-letter non-function variable followed by '(' is implicit mul!
-                if (!isKnownFunc(name) && name.size() == 1 && name != "d" && name != "N" && name != "T") {
+                if (!isKnownFunc(name) && !isUserFunc && name.size() == 1 && name != "d" && name != "N" && name != "T") {
                     // Single letter variable like x(x+1) -> return symbol, let parseMul handle implicit mul
                     if ((name == "j" || name == "i") && knownVars_.count(name) == 0) {
                         return Expr::makeSym("i");
@@ -499,9 +537,10 @@ private:
 
 ExprPtr parseExpr(const std::string& input,
                   const std::set<std::string>& knownVars,
-                  bool degMode) {
-    auto toks = tokenize(input, knownVars);
-    Parser p(std::move(toks), knownVars, degMode);
+                  bool degMode,
+                  const std::set<std::string>& knownFuncs) {
+    auto toks = tokenize(input, knownVars, knownFuncs);
+    Parser p(std::move(toks), knownVars, degMode, knownFuncs);
     return p.parse();
 }
 

@@ -180,4 +180,306 @@ struct CoreModelsAndClientTests {
         #expect(recovered.ok == true)
         #expect(recovered.exact == "5000")
     }
+
+    // MARK: - User-Defined Functions & Transfer Function Inspection (Real Engine)
+
+    @Test("EngineClient supports user-defined functions across eval, inspect, plot2d, bode, and poleZero")
+    func testUserDefinedFunctionsEndToEnd() async throws {
+        let client = EngineClient(timeoutSeconds: 3.0, idleSleepMinutes: 5)
+        defer { Task { await client.terminate() } }
+
+        let sinc = UserFunctionDef(name: "f", params: ["x"], body: "sin(x)/x")
+        let funcs = ["f": sinc]
+
+        // 1. eval f(2)
+        let evalRes = try await client.eval(expr: "f(2)", funcs: funcs)
+        #expect(evalRes.ok == true)
+        #expect(evalRes.numericValue != nil)
+        #expect(abs((evalRes.numericValue ?? 0) - sin(2.0) / 2.0) < 1e-9)
+
+        // 2. symbolic diff(f(x), x)
+        let diffRes = try await client.eval(expr: "diff(f(x), x)", funcs: funcs)
+        #expect(diffRes.ok == true)
+        #expect(diffRes.exact?.contains("cos(x)") == true)
+        #expect(diffRes.exact?.contains("sin(x)") == true)
+
+        // 3. plot2d f(x)
+        let plotRes = try await client.plot2d(expr: "f(x)", variable: "x", funcs: funcs, xMin: -5, xMax: 5, samples: 100)
+        #expect(plotRes.ok == true)
+        #expect((plotRes.points?.count ?? 0) >= 90)
+
+        // 4. Transfer function H(s) = 1/(1+s*R*C) across eval, inspect, bode, poleZero
+        let hFunc = UserFunctionDef(name: "H", params: ["s"], body: "1/(1 + s*R*C)")
+        let tfVars = ["R": "4700", "C": "1e-7"]
+        let tfFuncs = ["H": hFunc]
+
+        let tfEval = try await client.eval(expr: "H(s)", vars: tfVars, funcs: tfFuncs)
+        #expect(tfEval.ok == true)
+        #expect(tfEval.kind == .transferFunction)
+        #expect(tfEval.plotHint == .bode)
+
+        let tfInspect = try await client.inspect(expr: "H(s)", vars: tfVars, funcs: tfFuncs)
+        #expect(tfInspect.ok == true)
+        let itemsMap = Dictionary(uniqueKeysWithValues: (tfInspect.items ?? []).map { ($0.label, $0.exact) })
+        #expect(itemsMap["Stability"] == "BIBO Stable")
+        #expect(itemsMap["DC Gain"] == "1")
+        #expect(itemsMap["Poles"] != nil)
+        #expect(itemsMap["Zeros"] != nil)
+
+        let bodeRes = try await client.bode(expr: "H(s)", variable: "s", vars: tfVars, funcs: tfFuncs, fMin: 1, fMax: 1e6, samples: 300)
+        #expect(bodeRes.ok == true)
+        let expectedFc = 1.0 / (2.0 * Double.pi * 4700.0 * 1e-7)
+        #expect(bodeRes.cutoffHz != nil)
+        #expect(abs((bodeRes.cutoffHz ?? 0) - expectedFc) / expectedFc < 0.02)
+
+        let pzRes = try await client.poleZero(expr: "H(s)", variable: "s", vars: tfVars, funcs: tfFuncs)
+        #expect(pzRes.ok == true)
+        #expect(pzRes.poles?.count == 1)
+        let expectedPole = -1.0 / (4700.0 * 1e-7)
+        #expect(abs((pzRes.poles?[0][0] ?? 0) - expectedPole) / abs(expectedPole) < 1e-6)
+
+        // 5. Unstable & marginally stable inspection
+        let unstable = try await client.inspect(expr: "1/(s - 2)")
+        #expect(unstable.items?.first(where: { $0.label == "Stability" })?.exact == "Unstable")
+
+        let marginal = try await client.inspect(expr: "1/(s^2 + 1)")
+        #expect(marginal.items?.first(where: { $0.label == "Stability" })?.exact == "Marginally Stable")
+
+        // 6. Infinite recursion guard
+        let rec = UserFunctionDef(name: "loop", params: ["x"], body: "loop(x) + 1")
+        let recRes = try await client.eval(expr: "loop(1)", funcs: ["loop": rec])
+        #expect(recRes.ok == false)
+        #expect(recRes.error?.lowercased().contains("depth") == true)
+    }
+
+    @Test("End-to-end ln, log, log2, log_2(8), log(8, 2), and symbolic log/exp equation solving")
+    func testLogarithmsAndLogEquationsEndToEnd() async throws {
+        let client = EngineClient(timeoutSeconds: 3.0, idleSleepMinutes: 5)
+        defer { Task { await client.terminate() } }
+
+        // Parse through MathParser -> evaluate in real C++ engine
+        let pLog2Sub = MathParser.parse("log_2(8)")
+        #expect(pLog2Sub.canonicalExpr == "log2(8)")
+        let rLog2Sub = try await client.eval(expr: pLog2Sub.canonicalExpr)
+        #expect(rLog2Sub.ok == true)
+        #expect(rLog2Sub.exact == "3")
+
+        let rLog100 = try await client.eval(expr: MathParser.parse("log(100)").canonicalExpr)
+        #expect(rLog100.ok == true)
+        #expect(rLog100.exact == "2")
+
+        let rLog001 = try await client.eval(expr: MathParser.parse("log(0.01)").canonicalExpr)
+        #expect(rLog001.ok == true)
+        #expect(rLog001.exact == "-2")
+
+        let rLog8Base2 = try await client.eval(expr: MathParser.parse("log(8, 2)").canonicalExpr)
+        #expect(rLog8Base2.ok == true)
+        #expect(rLog8Base2.exact == "3")
+
+        let rLog3Sub = try await client.eval(expr: MathParser.parse("log_3(27)").canonicalExpr)
+        #expect(rLog3Sub.ok == true)
+        #expect(rLog3Sub.exact == "3")
+
+        let rLn10 = try await client.eval(expr: MathParser.parse("ln(10)").canonicalExpr)
+        #expect(rLn10.ok == true)
+        #expect(abs((rLn10.numericValue ?? 0) - log(10.0)) < 1e-9)
+
+        let rLnInvE = try await client.eval(expr: MathParser.parse("ln(1/e)").canonicalExpr)
+        #expect(rLnInvE.ok == true)
+        #expect(rLnInvE.exact == "-1")
+
+        let rLog2Five = try await client.eval(expr: "log2(5)")
+        #expect(rLog2Five.ok == true)
+        #expect(rLog2Five.latex == #"\log_{2}\left(5\right)"#)
+        #expect(abs((rLog2Five.numericValue ?? 0) - log2(5.0)) < 1e-9)
+
+        // Symbolic log & exp equation solving
+        let rSolveLog = try await client.eval(expr: "solve(log(x) = 3, x)")
+        #expect(rSolveLog.ok == true)
+        #expect(rSolveLog.exact == "[1000]")
+
+        let rSolveLn = try await client.eval(expr: "solve(ln(x) = 2, x)")
+        #expect(rSolveLn.ok == true)
+        #expect(rSolveLn.exact == "[e^2]")
+
+        let rSolveLnLin = try await client.eval(expr: "solve(ln(2*x - 1) = 0, x)")
+        #expect(rSolveLnLin.ok == true)
+        #expect(rSolveLnLin.exact == "[1]")
+
+        let rSolveExp = try await client.eval(expr: "solve(exp(x) = 5, x)")
+        #expect(rSolveExp.ok == true)
+        #expect(rSolveExp.exact == "[ln(5)]")
+    }
+
+    @Test("Universal 1-variable transfer functions (x, w, f) work across bode, poleZero, and inspect")
+    func testUniversalTransferFunctionVariablesEndToEnd() async throws {
+        let client = EngineClient(timeoutSeconds: 3.0, idleSleepMinutes: 5)
+        defer { Task { await client.terminate() } }
+
+        // x-variable rational transfer function
+        let xExpr = "(x + 5)/(x^2 + 75*x + 7)"
+        let xEval = try await client.eval(expr: xExpr)
+        #expect(xEval.ok == true)
+        #expect(xEval.latex?.contains(#"\frac{\left("#) == false)
+
+        let xBode = try await client.bode(expr: xExpr, variable: "x", fMin: 0.001, fMax: 1e3, samples: 100)
+        #expect(xBode.ok == true)
+        #expect(xBode.freqs?.count == 100)
+
+        let xPZ = try await client.poleZero(expr: xExpr, variable: "x")
+        #expect(xPZ.ok == true)
+        #expect(xPZ.poles?.count == 2)
+        #expect(xPZ.zeros?.count == 1)
+        #expect(abs((xPZ.zeros?[0][0] ?? 0) + 5.0) < 1e-6)
+
+        let xInspect = try await client.inspect(expr: xExpr)
+        let xLabels = Set((xInspect.items ?? []).map(\.label))
+        #expect(xLabels.contains("Stability"))
+        #expect(xLabels.contains("Poles"))
+        #expect(xLabels.contains("Zeros"))
+        #expect(xLabels.contains("Derivative"))
+
+        // w-variable transfer function: 1/(1 + j*w*0.001)
+        let expectedFc = 1.0 / (2.0 * Double.pi * 0.001)
+        let wBode = try await client.bode(expr: "1/(1 + j*w*0.001)", variable: "w", fMin: 1, fMax: 1e5, samples: 200)
+        #expect(wBode.ok == true)
+        #expect(abs((wBode.cutoffHz ?? 0) - expectedFc) / expectedFc < 0.03)
+
+        let wPZ = try await client.poleZero(expr: "1/(1 + j*w*0.001)", variable: "w")
+        #expect(wPZ.ok == true)
+        #expect(wPZ.poles?.count == 1)
+        #expect(abs((wPZ.poles?[0][0] ?? 0) + 1000.0) < 1e-5)
+
+        // f-variable transfer function: 1/(1 + j*2*pi*f*0.001)
+        let fBode = try await client.bode(expr: "1/(1 + j*2*pi*f*0.001)", variable: "f", fMin: 1, fMax: 1e5, samples: 200)
+        #expect(fBode.ok == true)
+        #expect(abs((fBode.cutoffHz ?? 0) - expectedFc) / expectedFc < 0.03)
+
+        let fPZ = try await client.poleZero(expr: "1/(1 + j*2*pi*f*0.001)", variable: "f")
+        #expect(fPZ.ok == true)
+        #expect(fPZ.poles?.count == 1)
+        #expect(abs((fPZ.poles?[0][0] ?? 0) + 1000.0) < 1e-5)
+    }
+
+    // MARK: - ScratchpadStore CRUD, Safe Eval Output & Export Tests
+
+    @Test("ScratchpadStore deleteLine, duplicateLine, moveLine, and applyEvalResults preserve concurrent input")
+    @MainActor
+    func testScratchpadStoreLineCRUDAndEvalOutputs() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("ScalarScratchCRUD-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let scratchURL = tmpDir.appendingPathComponent("scratchpads.json")
+        let store = ScratchpadStore(storageURL: scratchURL)
+        let sheet = store.addSheet(title: "Workbench Test")
+        let l1 = ScratchpadLine(input: "R = 4.7k")
+        let l2 = ScratchpadLine(input: "C = 100n")
+        let l3 = ScratchpadLine(input: "1/(2*pi*R*C)")
+        store.updateLines(sheetID: sheet.id, lines: [l1, l2, l3])
+
+        // Simulate user typing into l3 while async eval completes for l1..l3
+        store.updateLineInput(sheetID: sheet.id, lineID: l3.id, input: "1/(2*pi*R*C) * 2")
+        store.applyEvalResults(sheetID: sheet.id, outputs: [
+            l1.id: ScratchpadLineEvalOutput(
+                exact: "4700",
+                latex: "4700",
+                numeric: "4.7 k",
+                rawValue: "4700",
+                kind: .integer,
+                plotHint: PlotHint.none
+            ),
+            l3.id: ScratchpadLineEvalOutput(
+                exact: "338.6275",
+                latex: "338.6275",
+                numeric: "338.63",
+                rawValue: "338.6275",
+                kind: .number,
+                plotHint: PlotHint.none
+            )
+        ])
+
+        let updatedSheet = try #require(store.sheets.first(where: { $0.id == sheet.id }))
+        // Input edited concurrently MUST NOT be overwritten!
+        #expect(updatedSheet.lines[2].input == "1/(2*pi*R*C) * 2")
+        #expect(updatedSheet.lines[0].lastRawValue == "4700")
+        #expect(updatedSheet.lines[0].lastNumeric == "4.7 k")
+        #expect(updatedSheet.lines[0].lastKind == .integer)
+
+        // Duplicate line
+        let dup = try #require(store.duplicateLine(sheetID: sheet.id, lineID: l2.id))
+        #expect(dup.id != l2.id)
+        #expect(dup.input == "C = 100n")
+        #expect(store.sheets.first(where: { $0.id == sheet.id })?.lines.count == 4)
+
+        // Move line: move index 3 (l3) to index 0
+        store.moveLine(sheetID: sheet.id, fromIndex: 3, toIndex: 0)
+        #expect(store.sheets.first(where: { $0.id == sheet.id })?.lines[0].id == l3.id)
+
+        // Delete line: delete index 1 (l1)
+        let focusAfterDelete = store.deleteLine(sheetID: sheet.id, lineID: l1.id)
+        #expect(focusAfterDelete == l3.id)
+        #expect(store.sheets.first(where: { $0.id == sheet.id })?.lines.count == 3)
+
+        // Delete down to last remaining line -> clears input instead of leaving 0 lines
+        let singleSheet = store.addSheet(title: "Single")
+        let onlyLineID = singleSheet.lines[0].id
+        store.updateLineInput(sheetID: singleSheet.id, lineID: onlyLineID, input: "42")
+        let remainingID = store.deleteLine(sheetID: singleSheet.id, lineID: onlyLineID)
+        #expect(remainingID == onlyLineID)
+        let clearedSheet = try #require(store.sheets.first(where: { $0.id == singleSheet.id }))
+        #expect(clearedSheet.lines.count == 1)
+        #expect(clearedSheet.lines[0].input.isEmpty)
+
+        // Explicit save() persists all new fields cleanly
+        store.save()
+        let reloaded = ScratchpadStore(storageURL: scratchURL)
+        let reloadedSheet = try #require(reloaded.sheets.first(where: { $0.id == sheet.id }))
+        #expect(reloadedSheet.lines.first(where: { $0.id == l3.id })?.lastRawValue == "338.6275")
+    }
+
+    @Test("ScratchpadLine decodes legacy JSON without optional fields and exports Markdown & LaTeX")
+    func testScratchpadBackwardsCompatAndExports() throws {
+        // Legacy JSON missing lastRawValue, lastPolar, lastDB, lastBases, lastKind, lastPlotHint
+        let legacyJSON = """
+        {
+            "id": "11111111-1111-1111-1111-111111111111",
+            "input": "R = 4.7k",
+            "lastExact": "4700",
+            "lastLatex": "4700",
+            "lastNumeric": "4.7 k"
+        }
+        """
+        let decoded = try JSONDecoder().decode(ScratchpadLine.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.input == "R = 4.7k")
+        #expect(decoded.lastExact == "4700")
+        #expect(decoded.lastRawValue == nil)
+        #expect(decoded.lastPolar == nil)
+        #expect(decoded.lastBases == nil)
+        #expect(decoded.lastKind == nil)
+        #expect(decoded.lastPlotHint == nil)
+
+        let sheet = ScratchpadSheet(
+            title: "RC Filter",
+            lines: [
+                ScratchpadLine(input: "# Low-pass Filter"),
+                ScratchpadLine(input: "R = 4.7k", lastExact: "4700", lastLatex: "4700", lastNumeric: "4.7 k", lastRawValue: "4700"),
+                ScratchpadLine(input: "3 + 4j", lastExact: "3 + 4*j", lastLatex: "3 + 4j", lastNumeric: "3 + 4j", lastPolar: "5 ∠ 53.13°", lastDB: "13.98 dB"),
+                ScratchpadLine(input: "1/0", lastError: "Division by zero")
+            ]
+        )
+
+        let md = sheet.exportMarkdown()
+        #expect(md.contains("# RC Filter"))
+        #expect(md.contains("## Low-pass Filter"))
+        #expect(md.contains("`R = 4.7k` = `4700` ≈ `4.7 k`"))
+        #expect(md.contains("5 ∠ 53.13°"))
+        #expect(md.contains("Division by zero"))
+
+        let tex = sheet.exportLatex()
+        #expect(tex.contains("\\section*{RC Filter}"))
+        #expect(tex.contains("\\subsection*{Low-pass Filter}"))
+        #expect(tex.contains("4700"))
+        #expect(tex.contains("% 1/0 -> Error: Division by zero"))
+    }
 }

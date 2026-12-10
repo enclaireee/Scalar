@@ -367,6 +367,85 @@ ExprPtr substituteVars(const ExprPtr& e, const std::map<std::string, ExprPtr>& v
     return e;
 }
 
+static ExprPtr expandUserFuncsImpl(const ExprPtr& e,
+                                   const std::map<std::string, UserFuncDef>& funcs,
+                                   int depth,
+                                   int maxDepth) {
+    if (!e || funcs.empty()) return e;
+    switch (e->kind) {
+        case ExprKind::Rational:
+        case ExprKind::Real:
+        case ExprKind::Symbol:
+            return e;
+        case ExprKind::Add: {
+            std::vector<ExprPtr> args;
+            args.reserve(e->args.size());
+            for (const auto& a : e->args) args.push_back(expandUserFuncsImpl(a, funcs, depth, maxDepth));
+            return Expr::makeAdd(std::move(args));
+        }
+        case ExprKind::Mul: {
+            std::vector<ExprPtr> args;
+            args.reserve(e->args.size());
+            for (const auto& a : e->args) args.push_back(expandUserFuncsImpl(a, funcs, depth, maxDepth));
+            return Expr::makeMul(std::move(args));
+        }
+        case ExprKind::Pow:
+            return Expr::makePow(expandUserFuncsImpl(e->args[0], funcs, depth, maxDepth),
+                                 expandUserFuncsImpl(e->args[1], funcs, depth, maxDepth));
+        case ExprKind::Equation:
+            return Expr::makeEq(expandUserFuncsImpl(e->args[0], funcs, depth, maxDepth),
+                                expandUserFuncsImpl(e->args[1], funcs, depth, maxDepth));
+        case ExprKind::Matrix: {
+            std::vector<ExprPtr> args;
+            args.reserve(e->args.size());
+            for (const auto& a : e->args) args.push_back(expandUserFuncsImpl(a, funcs, depth, maxDepth));
+            return Expr::makeMatrix(e->rows, e->cols, std::move(args));
+        }
+        case ExprKind::List: {
+            std::vector<ExprPtr> args;
+            args.reserve(e->args.size());
+            for (const auto& a : e->args) args.push_back(expandUserFuncsImpl(a, funcs, depth, maxDepth));
+            return Expr::makeList(std::move(args));
+        }
+        case ExprKind::Func: {
+            std::vector<ExprPtr> expandedArgs;
+            expandedArgs.reserve(e->args.size());
+            for (const auto& a : e->args) {
+                expandedArgs.push_back(expandUserFuncsImpl(a, funcs, depth, maxDepth));
+            }
+
+            auto it = funcs.find(e->name);
+            if (it == funcs.end()) {
+                return Expr::makeFunc(e->name, std::move(expandedArgs));
+            }
+
+            if (depth >= maxDepth) {
+                throw std::runtime_error("Maximum function expansion depth exceeded (possible infinite recursion in '" + e->name + "')");
+            }
+
+            const UserFuncDef& def = it->second;
+            if (expandedArgs.size() != def.params.size()) {
+                throw std::runtime_error("Function '" + e->name + "' expects " +
+                                         std::to_string(def.params.size()) + " argument(s), got " +
+                                         std::to_string(expandedArgs.size()));
+            }
+
+            std::map<std::string, ExprPtr> paramBindings;
+            for (size_t i = 0; i < def.params.size(); ++i) {
+                paramBindings[def.params[i]] = expandedArgs[i];
+            }
+
+            ExprPtr bodySub = substituteVars(def.body, paramBindings);
+            return expandUserFuncsImpl(bodySub, funcs, depth + 1, maxDepth);
+        }
+    }
+    return e;
+}
+
+ExprPtr expandUserFuncs(const ExprPtr& e, const std::map<std::string, UserFuncDef>& funcs, int maxDepth) {
+    return expandUserFuncsImpl(e, funcs, 0, maxDepth);
+}
+
 static bool evalComplexImpl(const ExprPtr& e, const std::string* varName,
                             std::complex<double> varVal, const EvalContext& ctx,
                             std::complex<double>& out) {

@@ -157,6 +157,17 @@ ExprPtr diffExpr(const ExprPtr& e, const std::string& var, const EvalContext& ct
         case ExprKind::Func: {
             if (e->args.empty()) return Expr::makeInt(0);
             const std::string& fn = e->name;
+            if (fn == "log" && e->args.size() == 2) {
+                ExprPtr u = e->args[0];
+                ExprPtr b = e->args[1];
+                if (!dependsOn(b, var)) {
+                    ExprPtr du = diffExpr(u, var, ctx);
+                    if (du->isZero()) return Expr::makeInt(0);
+                    ExprPtr outer = divExpr(Expr::makeInt(1), mul(u, Expr::makeFunc("ln", {b})));
+                    return simplify(mul(outer, du), ctx);
+                }
+                return diffExpr(divExpr(Expr::makeFunc("ln", {u}), Expr::makeFunc("ln", {b})), var, ctx);
+            }
             ExprPtr u = e->args[0];
             ExprPtr du = diffExpr(u, var, ctx);
             if (du->isZero()) return Expr::makeInt(0);
@@ -442,7 +453,118 @@ bool brentRoot(const std::function<double(double)>& f, double a, double b,
 
 // --- Equation Solving ---
 
-ExprPtr solveEquation(const ExprPtr& eqOrExpr, const std::string& var, const EvalContext& ctx) {
+static ExprPtr solveEquationImpl(const ExprPtr& eqOrExpr, const std::string& var,
+                                 const EvalContext& ctx, int depth);
+
+static bool trySolveSymbolicInverted(const ExprPtr& expr, const std::string& var,
+                                     const EvalContext& ctx, int depth, ExprPtr& out) {
+    if (depth >= 8) return false;
+
+    // 1. Decompose expr = depTerm + constSum = 0 -> depTerm = -constSum
+    ExprPtr depTerm = nullptr;
+    std::vector<ExprPtr> constTerms;
+    if (expr->kind == ExprKind::Add) {
+        std::vector<ExprPtr> depTerms;
+        for (const auto& t : expr->args) {
+            if (dependsOn(t, var)) depTerms.push_back(t);
+            else constTerms.push_back(t);
+        }
+        if (depTerms.size() != 1) return false;
+        depTerm = depTerms[0];
+    } else {
+        if (!dependsOn(expr, var)) return false;
+        depTerm = expr;
+    }
+
+    ExprPtr rhs = Expr::makeInt(0);
+    if (!constTerms.empty()) {
+        ExprPtr cSum = (constTerms.size() == 1) ? constTerms[0] : Expr::makeAdd(std::move(constTerms));
+        rhs = simplify(neg(cSum), ctx);
+    }
+
+    // 2. Factor constant multipliers out of depTerm: A * T = rhs -> T = rhs / A
+    ExprPtr T = depTerm;
+    ExprPtr target = rhs;
+    if (depTerm->kind == ExprKind::Mul) {
+        std::vector<ExprPtr> depFactors, constFactors;
+        for (const auto& f : depTerm->args) {
+            if (dependsOn(f, var)) depFactors.push_back(f);
+            else constFactors.push_back(f);
+        }
+        if (depFactors.size() != 1) return false;
+        T = depFactors[0];
+        if (!constFactors.empty()) {
+            ExprPtr A = (constFactors.size() == 1) ? constFactors[0] : Expr::makeMul(std::move(constFactors));
+            A = simplify(A, ctx);
+            if (A->isZero()) return false;
+            target = simplify(divExpr(rhs, A), ctx);
+        }
+    }
+
+    // 3. Invert T = target for logarithmic, exponential, and reciprocal equations
+    if (T->kind == ExprKind::Func && !T->args.empty()) {
+        const std::string& fn = T->name;
+        const ExprPtr& u = T->args[0];
+
+        if (fn == "ln" && T->args.size() == 1 && dependsOn(u, var)) {
+            ExprPtr newRhs = simplify(powExpr(Expr::makeSym("e"), target), ctx);
+            out = solveEquationImpl(sub(u, newRhs), var, ctx, depth + 1);
+            return true;
+        }
+        if ((fn == "log" || fn == "log10") && T->args.size() == 1 && dependsOn(u, var)) {
+            ExprPtr newRhs = simplify(powExpr(Expr::makeInt(10), target), ctx);
+            out = solveEquationImpl(sub(u, newRhs), var, ctx, depth + 1);
+            return true;
+        }
+        if (fn == "log2" && T->args.size() == 1 && dependsOn(u, var)) {
+            ExprPtr newRhs = simplify(powExpr(Expr::makeInt(2), target), ctx);
+            out = solveEquationImpl(sub(u, newRhs), var, ctx, depth + 1);
+            return true;
+        }
+        if (fn == "log" && T->args.size() == 2 && dependsOn(u, var) && !dependsOn(T->args[1], var)) {
+            ExprPtr newRhs = simplify(powExpr(T->args[1], target), ctx);
+            out = solveEquationImpl(sub(u, newRhs), var, ctx, depth + 1);
+            return true;
+        }
+        if (fn == "exp" && T->args.size() == 1 && dependsOn(u, var)) {
+            if (target->isZero() || (target->isNumber() && target->toDouble() <= 0.0)) return false;
+            ExprPtr newRhs = simplify(Expr::makeFunc("ln", {target}), ctx);
+            out = solveEquationImpl(sub(u, newRhs), var, ctx, depth + 1);
+            return true;
+        }
+    }
+
+    if (T->kind == ExprKind::Pow) {
+        const ExprPtr& base = T->args[0];
+        const ExprPtr& exponent = T->args[1];
+        if (!dependsOn(base, var) && dependsOn(exponent, var)) {
+            if (target->isZero() || (target->isNumber() && target->toDouble() <= 0.0)) return false;
+            ExprPtr newRhs;
+            if (base->kind == ExprKind::Symbol && base->name == "e") {
+                newRhs = simplify(Expr::makeFunc("ln", {target}), ctx);
+            } else {
+                ExprPtr exactLog = simplify(Expr::makeFunc("log", {target, base}), ctx);
+                if (exactLog->kind != ExprKind::Func || exactLog->name != "log") {
+                    newRhs = exactLog;
+                } else {
+                    newRhs = simplify(divExpr(Expr::makeFunc("ln", {target}), Expr::makeFunc("ln", {base})), ctx);
+                }
+            }
+            out = solveEquationImpl(sub(exponent, newRhs), var, ctx, depth + 1);
+            return true;
+        }
+        if (dependsOn(base, var) && exponent->isNegOne() && !target->isZero()) {
+            ExprPtr newRhs = simplify(divExpr(Expr::makeInt(1), target), ctx);
+            out = solveEquationImpl(sub(base, newRhs), var, ctx, depth + 1);
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static ExprPtr solveEquationImpl(const ExprPtr& eqOrExpr, const std::string& var,
+                                 const EvalContext& ctx, int depth) {
     ExprPtr expr = eqOrExpr;
     if (expr->kind == ExprKind::Equation) {
         expr = simplify(sub(expr->args[0], expr->args[1]), ctx);
@@ -507,6 +629,14 @@ ExprPtr solveEquation(const ExprPtr& eqOrExpr, const std::string& var, const Eva
         }
     }
 
+    // 3.5 Symbolic inversion for logarithmic & exponential equations
+    {
+        ExprPtr symSol;
+        if (trySolveSymbolicInverted(expr, var, ctx, depth, symSol)) {
+            return symSol;
+        }
+    }
+
     // 4. Transcendental numeric root-finding via multi-interval scan + Brent's method
     auto fn = [&](double x) -> double {
         std::complex<double> v;
@@ -554,6 +684,10 @@ ExprPtr solveEquation(const ExprPtr& eqOrExpr, const std::string& var, const Eva
     }
 
     throw std::runtime_error("No solutions found for equation");
+}
+
+ExprPtr solveEquation(const ExprPtr& eqOrExpr, const std::string& var, const EvalContext& ctx) {
+    return solveEquationImpl(eqOrExpr, var, ctx, 0);
 }
 
 ExprPtr solveSystem(const std::vector<ExprPtr>& eqs, const std::vector<std::string>& varsIn,

@@ -40,6 +40,9 @@ BodeResult computeBode(const ExprPtr& e, const std::string& var,
 PoleZeroResult computePoleZero(const ExprPtr& e, const std::string& var,
                                const EvalContext& ctx);
 
+bool isFrequencyVar(const std::string& var);
+bool isRationalTransferFunction(const ExprPtr& e, const std::string& var, const EvalContext& ctx);
 bool isTransferFunction(const ExprPtr& e, const EvalContext& ctx);
+ExprPtr toSDomainExpr(const ExprPtr& e, const std::string& var, const EvalContext& ctx);
 
 } // namespace scalar

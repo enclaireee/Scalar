@@ -294,7 +294,11 @@ public final class ScalarSettings {
         )
     }
 
-    public func parserOptions(scratchpadMode: Bool, knownVariables: Set<String> = []) -> ParserOptions {
+    public func parserOptions(
+        scratchpadMode: Bool,
+        knownVariables: Set<String> = [],
+        knownFunctions: Set<String> = []
+    ) -> ParserOptions {
         ParserOptions(
             enableSIPrefixes: enableSIPrefixes,
             enableParallelOp: enableParallelOp,
@@ -302,7 +306,8 @@ public final class ScalarSettings {
             angleMode: angleMode,
             imagUnit: imagUnit,
             scratchpadMode: scratchpadMode,
-            knownVariables: knownVariables
+            knownVariables: knownVariables,
+            knownFunctions: knownFunctions
         )
     }
 

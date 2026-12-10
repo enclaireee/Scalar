@@ -29,7 +29,7 @@ private extension View {
 /// When evaluating: smoothly morphs open with one spacious hero result and airy interactive glass pills.
 struct QuickModeView: View {
     @Bindable var vm: ScalarViewModel
-    var onExpand: () -> Void
+    var onExpand: (String, ScalarViewModel.PlotTab?) -> Void
     var onUpdateHeight: (CGFloat) -> Void
     var onOpenSettings: () -> Void
     var onDismiss: () -> Void
@@ -66,6 +66,18 @@ struct QuickModeView: View {
 
     private var hasInput: Bool {
         !vm.quickInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func triggerExpand(plotTab: ScalarViewModel.PlotTab? = nil) {
+        let resolvedTab: ScalarViewModel.PlotTab?
+        if let plotTab {
+            resolvedTab = plotTab
+        } else if vm.showInlineMiniPlot {
+            resolvedTab = vm.quickResult.plotHint == "bode" ? .bode : .cartesian
+        } else {
+            resolvedTab = nil
+        }
+        onExpand(vm.quickInput, resolvedTab)
     }
 
     private var targetHeight: CGFloat {
@@ -183,7 +195,7 @@ struct QuickModeView: View {
                 .transition(.opacity)
             } else {
                 Button {
-                    onExpand()
+                    triggerExpand()
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 11.5, weight: .medium))
@@ -443,7 +455,11 @@ struct QuickModeView: View {
 
                             case .quickAction(let action, let idx):
                                 Button {
-                                    vm.applyQuickAction(action)
+                                    if action.kind == .poleZero {
+                                        triggerExpand(plotTab: .poleZero)
+                                    } else {
+                                        vm.applyQuickAction(action)
+                                    }
                                 } label: {
                                     HStack(spacing: 5) {
                                         Image(systemName: action.systemImage)
@@ -499,7 +515,7 @@ struct QuickModeView: View {
                     .scalarGlassCapsule(interactive: true)
 
                     Button {
-                        onExpand()
+                        triggerExpand()
                     } label: {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                             .font(.system(size: 11, weight: .semibold))
@@ -508,7 +524,7 @@ struct QuickModeView: View {
                     }
                     .buttonStyle(.plain)
                     .scalarGlassCircle(interactive: true)
-                    .help("Open Workbench (⌘↩)")
+                    .help("Open in Workbench (⌘↩)")
                 }
             }
         }
@@ -527,7 +543,7 @@ struct QuickModeView: View {
                 .keyboardShortcut("c", modifiers: [.command, .shift])
             Button("") { vm.copyDecimal() }
                 .keyboardShortcut("c", modifiers: [.command, .option])
-            Button("") { onExpand() }
+            Button("") { triggerExpand() }
                 .keyboardShortcut(.return, modifiers: .command)
             Button("") { onOpenSettings() }
                 .keyboardShortcut(",", modifiers: .command)

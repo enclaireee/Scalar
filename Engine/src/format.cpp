@@ -284,8 +284,8 @@ static std::string toLatexRec(const ExprPtr& e, const std::string& iu, int prec,
                     else numF[0] = pos;
                 }
             }
-            std::string numS = joinMulLatex(numF, iu, prec);
-            std::string denS = joinMulLatex(denF, iu, prec);
+            std::string numS = (numF.size() == 1) ? toLatexRec(numF[0], iu, prec, 0) : joinMulLatex(numF, iu, prec);
+            std::string denS = (denF.size() == 1) ? toLatexRec(denF[0], iu, prec, 0) : joinMulLatex(denF, iu, prec);
             std::string res = (negSign ? "-" : "") + std::string("\\frac{") + numS + "}{" + denS + "}";
             return (parentPrec >= 3) ? ("\\left(" + res + "\\right)") : res;
         }
@@ -316,6 +316,16 @@ static std::string toLatexRec(const ExprPtr& e, const std::string& iu, int prec,
             }
             if (fn == "factorial" && e->args.size() == 1) {
                 return toLatexRec(e->args[0], iu, prec, 3) + "!";
+            }
+            if (fn == "log2" && e->args.size() == 1) {
+                return "\\log_{2}\\left(" + toLatexRec(e->args[0], iu, prec, 0) + "\\right)";
+            }
+            if (fn == "log10" && e->args.size() == 1) {
+                return "\\log_{10}\\left(" + toLatexRec(e->args[0], iu, prec, 0) + "\\right)";
+            }
+            if (fn == "log" && e->args.size() == 2) {
+                return "\\log_{" + toLatexRec(e->args[1], iu, prec, 0) + "}\\left(" +
+                       toLatexRec(e->args[0], iu, prec, 0) + "\\right)";
             }
             static const std::set<std::string> latexFns = {
                 "sin", "cos", "tan", "sec", "csc", "cot",

@@ -8,6 +8,7 @@ public struct ParserOptions: Sendable, Equatable {
     public var imagUnit: ImagUnit
     public var scratchpadMode: Bool
     public var knownVariables: Set<String>
+    public var knownFunctions: Set<String>
 
     public init(
         enableSIPrefixes: Bool = true,
@@ -16,7 +17,8 @@ public struct ParserOptions: Sendable, Equatable {
         angleMode: AngleMode = .rad,
         imagUnit: ImagUnit = .j,
         scratchpadMode: Bool = false,
-        knownVariables: Set<String> = []
+        knownVariables: Set<String> = [],
+        knownFunctions: Set<String> = []
     ) {
         self.enableSIPrefixes = enableSIPrefixes
         self.enableParallelOp = enableParallelOp
@@ -25,6 +27,7 @@ public struct ParserOptions: Sendable, Equatable {
         self.imagUnit = imagUnit
         self.scratchpadMode = scratchpadMode
         self.knownVariables = knownVariables
+        self.knownFunctions = knownFunctions
     }
 }
 
