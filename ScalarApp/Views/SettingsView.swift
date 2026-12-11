@@ -2,10 +2,10 @@ import AppKit
 import SwiftUI
 import ScalarCore
 
-/// Restrained, native macOS Settings window (`⌘,`) with tiled sidebar navigation (the selected
-/// tab's tile in the app icon's material, its symbol in molten glass), raised grouped controls on
-/// the brand canvas, and a
-/// searchable built-in Reference tab.
+/// Scalar's Settings window (`⌘,`), laid out like System Settings: a searchable sidebar on a
+/// floating pane of Liquid Glass (a vibrant sidebar before macOS 26), and grouped sections of
+/// explained settings on the brand canvas. Searching filters the sidebar and lights up every
+/// matching row.
 struct SettingsView: View {
     enum SettingsTab: String, CaseIterable, Identifiable {
         case general, mathAndEE, appearance, engine, reference, updates
@@ -32,6 +32,28 @@ struct SettingsView: View {
             case .updates: return "arrow.down.circle"
             }
         }
+
+        /// Words a search should find this page by, beyond the labels on it.
+        var searchTerms: [String] {
+            switch self {
+            case .general:
+                return ["shortcut", "hotkey", "keyboard", "quick bar", "hide", "click away", "focus",
+                        "login", "startup", "launch", "dock", "menu bar", "welcome", "tour", "reset", "defaults"]
+            case .mathAndEE:
+                return ["angle", "radians", "degrees", "rad", "deg", "trig", "imaginary", "complex", "phasor",
+                        "number format", "engineering", "scientific", "standard", "significant", "digits",
+                        "precision", "si prefix", "prefixes", "parallel", "||", "//", "numeric", "decimal", "fallback"]
+            case .appearance:
+                return ["theme", "dark", "light", "system", "appearance", "glass", "translucency", "frosted",
+                        "font", "formula", "size", "math"]
+            case .engine:
+                return ["engine", "cas", "status", "restart", "timeout", "time limit", "idle", "sleep", "worker"]
+            case .reference:
+                return ["reference", "syntax", "functions", "shortcuts", "help", "cheat sheet"]
+            case .updates:
+                return ["update", "version", "download", "install", "automatic", "feed", "appcast", "release"]
+            }
+        }
     }
 
     @Bindable var vm: ScalarViewModel
@@ -45,6 +67,23 @@ struct SettingsView: View {
 
     @State private var selectedTab: SettingsTab
     @State private var hoveredTab: SettingsTab? = nil
+    @State private var searchQuery: String = ""
+    @FocusState private var searchFocused: Bool
+
+    @State private var confirmingReset: Bool = false
+    @State private var installError: String? = nil
+    @State private var referenceQuery: String = ""
+    @State private var copiedRefID: String? = nil
+    @State private var hoveredRefID: String? = nil
+    @FocusState private var feedURLFocused: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let sidebarWidth: CGFloat = 220
+    /// The floating sidebar's inset from the window edge (macOS 26).
+    private static let paneInset: CGFloat = 8
+    private static let contentMaxWidth: CGFloat = 600
 
     init(
         vm: ScalarViewModel,
@@ -67,22 +106,6 @@ struct SettingsView: View {
         self.onRestartEngine = onRestartEngine
         self.onShowWelcomeTour = onShowWelcomeTour
     }
-    @State private var confirmingReset: Bool = false
-    @State private var installError: String? = nil
-    @State private var referenceQuery: String = ""
-    @State private var copiedRefID: String? = nil
-    @State private var hoveredRefID: String? = nil
-    @FocusState private var feedURLFocused: Bool
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    private var sidebarBackground: Color {
-        Color.primary.opacity(colorScheme == .dark ? 0.03 : 0.02)
-    }
-
-    private var detailBackground: Color {
-        ScalarBrand.canvas.opacity(colorScheme == .dark ? 0.88 : 0.92)
-    }
 
     private var hasPendingUpdate: Bool {
         if case .available = updater.state { return true }
@@ -90,109 +113,171 @@ struct SettingsView: View {
         return false
     }
 
-    var body: some View {
-        HStack(spacing: 0) {
-            sidebar.frame(width: 180)
-            HairlineDivider(axis: .vertical)
-            detailCanvas.frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .frame(minWidth: 620, minHeight: 440)
-        .scalarWindowRoot()
-        .ignoresSafeArea(.container, edges: .top)
+    private var tabAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.12) : .timingCurve(0.16, 1, 0.3, 1, duration: 0.24)
     }
 
-    // MARK: - Sidebar (180pt)
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+            detail
+        }
+        .frame(minWidth: 700, minHeight: 480)
+        .background {
+            ZStack {
+                ScalarBrand.canvas
+                ScalarAmbientLight(intensity: 0.8)
+            }
+            .ignoresSafeArea()
+        }
+        .scalarWindowRoot()
+        .ignoresSafeArea(.container, edges: .top)
+        .background(hiddenShortcuts)
+        .onChange(of: searchQuery) { _, _ in
+            let matches = matchingTabs
+            if let first = matches.first, !matches.contains(selectedTab) {
+                withAnimation(tabAnimation) { selectedTab = first }
+            }
+        }
+    }
+
+    // MARK: - Search
+
+    private var trimmedQuery: String {
+        searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var matchingTabs: [SettingsTab] {
+        let query = trimmedQuery
+        guard !query.isEmpty else { return SettingsTab.allCases }
+        return SettingsTab.allCases.filter { tab in
+            if tab.title.lowercased().contains(query) { return true }
+            if tab.searchTerms.contains(where: { $0.contains(query) }) { return true }
+            if tab == .reference {
+                return Self.referenceSections.contains { section in
+                    section.items.contains {
+                        $0.syntax.lowercased().contains(query) || $0.description.lowercased().contains(query)
+                    }
+                }
+            }
+            return false
+        }
+    }
+
+    // MARK: - Sidebar
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // Room for the traffic lights, which sit on the pane as they do in System Settings.
             Color.clear
-                .frame(height: 52)
+                .frame(height: ScalarMetrics.toolbarHeight - Self.paneInset)
                 .background(WindowDragArea())
 
-            VStack(spacing: 2) {
-                ForEach(SettingsTab.allCases) { tab in
-                    sidebarItem(tab)
+            ScalarSearchField(text: $searchQuery, prompt: "Search", focus: $searchFocused)
+                .padding(.horizontal, ScalarSpace.m)
+                .padding(.bottom, ScalarSpace.m)
+
+            let tabs = matchingTabs
+            if tabs.isEmpty {
+                Text("No Results")
+                    .font(ScalarFont.caption)
+                    .foregroundStyle(ScalarBrand.inkTertiary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, ScalarSpace.l)
+            } else {
+                VStack(spacing: ScalarSpace.xxs) {
+                    ForEach(tabs) { tab in
+                        sidebarItem(tab)
+                    }
                 }
+                .padding(.horizontal, ScalarSpace.s)
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 6)
 
             Spacer(minLength: 0)
 
-            HStack(spacing: 8) {
-                ScalarBrandIcon(size: 18)
-                VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: ScalarSpace.s) {
+                ScalarBrandIcon(size: 22)
+                VStack(alignment: .leading, spacing: 1) {
                     Text("Scalar")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(ScalarBrand.ink)
                     Text("Version \(updater.currentVersion)")
-                        .font(.system(size: 10.5))
+                        .font(ScalarFont.meta)
                         .monospacedDigit()
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(ScalarBrand.inkTertiary)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 16)
+            .padding(.horizontal, ScalarSpace.l)
+            .padding(.bottom, ScalarSpace.l)
             .accessibilityElement(children: .combine)
         }
-        .background(sidebarBackground)
+        .frame(width: Self.sidebarWidth)
+        .frame(maxHeight: .infinity)
+        .modifier(SettingsSidebarSurface(inset: Self.paneInset))
     }
 
     private func sidebarItem(_ tab: SettingsTab) -> some View {
         let isSelected = selectedTab == tab
         let isHovered = hoveredTab == tab
+        let shape = RoundedRectangle(cornerRadius: ScalarRadius.row, style: .continuous)
 
         return Button {
-            withAnimation(.easeOut(duration: 0.14)) { selectedTab = tab }
+            withAnimation(tabAnimation) { selectedTab = tab }
         } label: {
-            HStack(spacing: 9) {
-                ScalarIconTile(systemName: tab.symbolName, size: 20, isProminent: isSelected)
+            HStack(spacing: 10) {
+                Image(systemName: tab.symbolName)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(isSelected ? ScalarBrand.accentText : ScalarBrand.inkSecondary)
+                    .frame(width: 20)
 
                 Text(tab.title)
-                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
-                    .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(0.78))
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? ScalarBrand.accentText : ScalarBrand.ink)
 
                 Spacer(minLength: 0)
 
                 if tab == .updates && hasPendingUpdate {
-                    Circle().fill(ScalarBrand.accent).frame(width: 6, height: 6)
+                    ScalarStatusDot(color: ScalarBrand.accent, size: 6)
                 }
             }
             .padding(.horizontal, 10)
             .frame(height: 30)
-            .background(
-                // Selected: a wash of the molten tile's light across the row.
-                RoundedRectangle(cornerRadius: 7, style: .continuous).fill(
-                    isSelected
-                        ? ScalarBrand.accentWash
-                        : (isHovered ? Color.primary.opacity(0.04) : .clear)
-                )
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background {
+                ZStack {
+                    shape.fill(Color.primary.opacity(isHovered && !isSelected ? 0.05 : 0))
+                    ScalarAccentWash(shape: shape)
+                        .opacity(isSelected ? 1 : 0)
+                }
+            }
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityValue(tab == .updates && hasPendingUpdate ? "Update available" : "")
         .onHover { hovering in
             hoveredTab = hovering ? tab : (hoveredTab == tab ? nil : hoveredTab)
         }
     }
 
-    // MARK: - Detail Canvas
+    // MARK: - Detail
 
-    private var detailCanvas: some View {
+    private var detail: some View {
         VStack(spacing: 0) {
+            // Toolbar band: the page title, level with the traffic lights.
             HStack {
                 Text(selectedTab.title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .font(ScalarFont.windowTitle)
+                    .foregroundStyle(ScalarBrand.ink)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 24)
-            .frame(height: 52)
+            .frame(maxWidth: Self.contentMaxWidth)
+            .padding(.horizontal, ScalarSpace.xxl + ScalarSpace.xs)
+            .frame(maxWidth: .infinity)
+            .frame(height: ScalarMetrics.toolbarHeight)
             .background(WindowDragArea())
 
-            HairlineDivider()
-
-            ScrollView(.vertical, showsIndicators: true) {
+            ScrollView(.vertical) {
                 Group {
                     switch selectedTab {
                     case .general: generalTab
@@ -205,78 +290,108 @@ struct SettingsView: View {
                 }
                 .id(selectedTab)
                 .transition(.opacity)
-                .padding(.horizontal, 24)
-                .padding(.top, 20)
-                .padding(.bottom, 24)
+                .frame(maxWidth: Self.contentMaxWidth, alignment: .leading)
+                .padding(.horizontal, ScalarSpace.xxl)
+                .padding(.top, ScalarSpace.xs)
+                .padding(.bottom, ScalarSpace.xxxl)
+                .frame(maxWidth: .infinity)
             }
-            .animation(.easeOut(duration: 0.14), value: selectedTab)
+            .environment(\.scalarSearchHighlight, searchQuery)
+            // Content fades out under the title band instead of meeting a hard edge.
+            .mask(
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: ScalarSpace.m)
+                    Color.black
+                }
+            )
+            .animation(tabAnimation, value: selectedTab)
         }
-        .background {
-            ZStack {
-                detailBackground
-                ScalarAmbientLight(intensity: 0.8)
-            }
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - General
 
     private var generalTab: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            SettingsGroup(title: "Shortcut") {
-                SettingsRow(title: "Toggle Quick Bar") {
+        VStack(alignment: .leading, spacing: ScalarSpace.xxl) {
+            ScalarSection("Quick Bar") {
+                ScalarRow("Keyboard shortcut", caption: "Shows or hides the Quick Bar from any app.") {
                     HotKeyRecorderView(
                         keyCode: $settings.globalHotkeyKeyCode,
                         modifiers: $settings.globalHotkeyModifiers
                     ) { keyCode, mods in onHotKeyChanged(keyCode, mods) }
                 }
+
+                ScalarRowDivider()
+
+                ScalarToggleRow(
+                    title: "Hide when you click away",
+                    caption: "Closes the Quick Bar when another window becomes active.",
+                    isOn: $settings.hideOnBlur
+                )
             }
 
-            SettingsGroup(title: "Behavior") {
-                SettingsToggleRow(
-                    title: "Launch at Login",
+            ScalarSection("Startup") {
+                ScalarToggleRow(
+                    title: "Open at login",
+                    caption: "Starts Scalar in the menu bar when you log in.",
                     isOn: Binding(
                         get: { settings.launchAtLogin },
                         set: { settings.launchAtLogin = $0; updateLoginItem(enabled: $0) }
                     )
                 )
 
-                HairlineDivider(inset: 14)
+                ScalarRowDivider()
 
-                SettingsToggleRow(
-                    title: "Always Show in Dock",
-                    caption: "Shown automatically while Workbench is open",
+                ScalarToggleRow(
+                    title: "Always show in Dock",
+                    caption: "Scalar is in the Dock while a Workbench window is open, either way.",
                     isOn: Binding(
                         get: { settings.showDockIcon },
                         set: { settings.showDockIcon = $0; onDockIconChanged($0) }
                     )
                 )
-
-                HairlineDivider(inset: 14)
-
-                SettingsToggleRow(
-                    title: "Hide Quick Bar on Focus Loss",
-                    isOn: $settings.hideOnBlur
-                )
             }
 
-            HStack(spacing: 8) {
+            ScalarSection("Help") {
                 if let onShowWelcomeTour {
-                    Button("Welcome Tour…") { onShowWelcomeTour() }.controlSize(.small)
-                }
-                Spacer(minLength: 0)
-                if confirmingReset {
-                    Button("Cancel") { confirmingReset = false }.controlSize(.small)
-                    Button("Reset", role: .destructive) {
-                        settings.resetToDefaults()
-                        onHotKeyChanged(settings.globalHotkeyKeyCode, settings.globalHotkeyModifiers)
-                        onDockIconChanged(settings.showDockIcon)
-                        onThemeChanged(settings.theme)
-                        confirmingReset = false
+                    ScalarRow("Welcome tour", caption: "Walks through the Quick Bar, the shortcut and the Workbench.") {
+                        Button("Show Tour") { onShowWelcomeTour() }
+                            .buttonStyle(ScalarButtonStyle())
                     }
-                    .controlSize(.small)
-                } else {
-                    Button("Reset Defaults…") { confirmingReset = true }.controlSize(.small)
+
+                    ScalarRowDivider()
+                }
+
+                ScalarRow(
+                    "Restore defaults",
+                    caption: confirmingReset
+                        ? "Every setting returns to its default. Your history and sheets are kept."
+                        : "Returns every setting in this window to its default."
+                ) {
+                    HStack(spacing: ScalarSpace.s) {
+                        if confirmingReset {
+                            Button("Cancel") {
+                                withAnimation(.easeOut(duration: 0.15)) { confirmingReset = false }
+                            }
+                            .buttonStyle(ScalarButtonStyle())
+                            .keyboardShortcut(.cancelAction)
+
+                            Button("Reset") {
+                                settings.resetToDefaults()
+                                onHotKeyChanged(settings.globalHotkeyKeyCode, settings.globalHotkeyModifiers)
+                                onDockIconChanged(settings.showDockIcon)
+                                onThemeChanged(settings.theme)
+                                withAnimation(.easeOut(duration: 0.15)) { confirmingReset = false }
+                            }
+                            .buttonStyle(ScalarButtonStyle(role: .destructive))
+                        } else {
+                            Button("Reset…") {
+                                withAnimation(.easeOut(duration: 0.15)) { confirmingReset = true }
+                            }
+                            .buttonStyle(ScalarButtonStyle())
+                        }
+                    }
                 }
             }
         }
@@ -284,72 +399,100 @@ struct SettingsView: View {
 
     // MARK: - Math & EE
 
+    private var formatPreview: String {
+        let samples: [Double] = [4700, 0.000022, 1_234_567]
+        return samples
+            .map { ScalarNumberFormatter.format($0, style: settings.numberFormat, precision: settings.decimalPrecision) }
+            .joined(separator: "   ")
+    }
+
     private var mathAndEETab: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            SettingsGroup(title: "Units & Complex") {
-                SettingsRow(title: "Angle Mode") {
-                    Picker("", selection: $settings.angleMode) {
-                        Text("RAD").tag(AngleMode.rad)
-                        Text("DEG").tag(AngleMode.deg)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 140)
+        VStack(alignment: .leading, spacing: ScalarSpace.xxl) {
+            ScalarSection("Angles and Complex Numbers") {
+                ScalarRow("Angle unit", caption: "Used by trigonometry and phasor angles.") {
+                    ScalarSegmentedControl(
+                        selection: $settings.angleMode,
+                        options: [(.rad, "Radians"), (.deg, "Degrees")],
+                        segmentWidth: 64
+                    )
                 }
 
-                HairlineDivider(inset: 14)
+                ScalarRowDivider()
 
-                SettingsRow(title: "Imaginary Unit") {
-                    Picker("", selection: $settings.imagUnit) {
-                        Text("j (EE)").tag(ImagUnit.j)
-                        Text("i (Math)").tag(ImagUnit.i)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 140)
+                ScalarRow("Imaginary unit", caption: "j is the electrical engineering convention, i the mathematical one.") {
+                    ScalarSegmentedControl(
+                        selection: $settings.imagUnit,
+                        options: [(.j, "j"), (.i, "i")],
+                        segmentWidth: 36
+                    )
                 }
             }
 
-            SettingsGroup(title: "Formatting") {
-                SettingsRow(title: "Number Format") {
-                    Picker("", selection: $settings.numberFormat) {
+            ScalarSection("Results") {
+                ScalarRow("Number format") {
+                    Picker("Number format", selection: $settings.numberFormat) {
                         ForEach(NumberFormatStyle.allCases) { style in
                             Text(style.displayName).tag(style)
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 160)
+                    .pickerStyle(.menu)
+                    .tint(ScalarBrand.ink)
+                    .fixedSize()
                 }
 
-                HairlineDivider(inset: 14)
+                ScalarRowDivider()
 
-                SettingsRow(
-                    title: "Significant Digits",
-                    caption: "Example: \(ScalarNumberFormatter.format(4700, style: settings.numberFormat, precision: settings.decimalPrecision))"
-                ) {
-                    HStack(spacing: 8) {
-                        Text("\(settings.decimalPrecision)")
-                            .font(.system(size: 12.5, design: .monospaced))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                        Stepper("", value: $settings.decimalPrecision, in: 2...15)
-                            .labelsHidden()
-                    }
+                ScalarRow("Significant digits", caption: "How many digits a decimal answer keeps.") {
+                    ScalarStepper(value: $settings.decimalPrecision, range: 2...15, label: "Significant digits")
+                }
+
+                ScalarRowDivider()
+
+                ScalarRow("Preview") {
+                    Text(formatPreview)
+                        .font(ScalarFont.mono)
+                        .foregroundStyle(ScalarBrand.inkSecondary)
+                        .lineLimit(1)
+                        .contentTransition(.numericText())
+                        .animation(.easeOut(duration: 0.15), value: formatPreview)
+                        .accessibilityLabel("Preview: \(formatPreview)")
                 }
             }
 
-            SettingsGroup(title: "Parsing") {
-                SettingsToggleRow(title: "SI Prefixes (4.7k, 100n, 22p, 2.4G)", isOn: $settings.enableSIPrefixes)
-                HairlineDivider(inset: 14)
-                SettingsToggleRow(title: "Parallel Operator (||)", isOn: $settings.enableParallelOp)
-                HairlineDivider(inset: 14)
-                SettingsToggleRow(
-                    title: "Double-Slash Parallel (//)",
-                    isOn: $settings.allowDoubleSlashParallel,
-                    disabled: !settings.enableParallelOp
+            ScalarSection("Input") {
+                ScalarToggleRow(
+                    title: "SI prefixes",
+                    caption: "Reads 4.7k, 100n, 22p and 2.4G as numbers.",
+                    isOn: $settings.enableSIPrefixes
                 )
-                HairlineDivider(inset: 14)
-                SettingsToggleRow(title: "Auto-Numeric Fallback", isOn: $settings.autoNumericFallback)
+
+                ScalarRowDivider()
+
+                ScalarToggleRow(
+                    title: "Parallel operator",
+                    caption: "a || b gives the parallel combination of two impedances.",
+                    isOn: $settings.enableParallelOp
+                )
+
+                ScalarRowDivider()
+
+                ScalarToggleRow(
+                    title: "Write parallel as //",
+                    caption: settings.enableParallelOp
+                        ? "Also accepts a // b. Workbench lines starting with // are then no longer comments."
+                        : "Needs the parallel operator.",
+                    isOn: $settings.allowDoubleSlashParallel,
+                    isEnabled: settings.enableParallelOp
+                )
+
+                ScalarRowDivider()
+
+                ScalarToggleRow(
+                    title: "Decimal fallback",
+                    caption: "Shows a decimal answer when there's no exact form.",
+                    isOn: $settings.autoNumericFallback
+                )
             }
         }
     }
@@ -357,105 +500,121 @@ struct SettingsView: View {
     // MARK: - Appearance
 
     private var appearanceTab: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            SettingsGroup(title: "Interface") {
-                SettingsRow(title: "Theme") {
-                    Picker("", selection: Binding(
-                        get: { settings.theme },
-                        set: { settings.theme = $0; onThemeChanged($0) }
-                    )) {
-                        ForEach(AppTheme.allCases) { theme in
-                            Text(theme.displayName).tag(theme)
+        VStack(alignment: .leading, spacing: ScalarSpace.xxl) {
+            ScalarSection("Theme") {
+                HStack(spacing: ScalarSpace.l) {
+                    ForEach([AppTheme.system, .light, .dark]) { theme in
+                        ThemeSwatch(theme: theme, isSelected: settings.theme == theme) {
+                            withAnimation(.easeOut(duration: 0.15)) { settings.theme = theme }
+                            onThemeChanged(theme)
                         }
                     }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 210)
+                    Spacer(minLength: 0)
                 }
+                .padding(.horizontal, ScalarMetrics.rowInset)
+                .padding(.vertical, ScalarSpace.l)
+            }
 
-                HairlineDivider(inset: 14)
-
-                SettingsRow(title: "Glass Translucency") {
-                    HStack(spacing: 10) {
-                        Slider(value: $settings.glassIntensity, in: 0.3...1.0).frame(width: 140)
-                        Text(glassLabel(for: settings.glassIntensity))
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 56, alignment: .trailing)
+            ScalarSection("Quick Bar") {
+                ScalarRow("Glass", caption: "How much of the desktop shows through the Quick Bar.") {
+                    HStack(spacing: ScalarSpace.s) {
+                        Text("Frosted")
+                            .font(ScalarFont.meta)
+                            .foregroundStyle(ScalarBrand.inkTertiary)
+                        Slider(value: $settings.glassIntensity, in: 0.3...1.0) {
+                            Text("Glass")
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .frame(width: 132)
+                        Text("Clear")
+                            .font(ScalarFont.meta)
+                            .foregroundStyle(ScalarBrand.inkTertiary)
                     }
                 }
+            }
 
-                HairlineDivider(inset: 14)
-
-                SettingsRow(title: "Math Font Size") {
-                    HStack(spacing: 10) {
-                        Slider(value: $settings.mathFontSize, in: 13...26, step: 1).frame(width: 140)
+            ScalarSection("Math") {
+                ScalarRow("Formula size", caption: "Size of typeset answers in the Quick Bar and Workbench.") {
+                    HStack(spacing: ScalarSpace.s) {
+                        Slider(value: $settings.mathFontSize, in: 13...26, step: 1) {
+                            Text("Formula size")
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .frame(width: 132)
                         Text("\(Int(settings.mathFontSize)) pt")
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(ScalarFont.mono)
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .frame(width: 56, alignment: .trailing)
+                            .foregroundStyle(ScalarBrand.inkSecondary)
+                            .frame(width: 40, alignment: .trailing)
                     }
                 }
 
-                HairlineDivider(inset: 14)
-
-                HStack {
-                    Spacer(minLength: 0)
-                    MathFormulaView(
-                        latex: "H(s) = \\frac{1}{1 + sRC}, \\quad f_c = \\frac{1}{2\\pi RC}",
-                        fontSize: CGFloat(settings.mathFontSize)
-                    )
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 14)
+                MathFormulaView(
+                    latex: "H(s) = \\frac{1}{1 + sRC}, \\quad f_c = \\frac{1}{2\\pi RC}",
+                    fontSize: CGFloat(settings.mathFontSize)
+                )
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, ScalarSpace.l)
+                .scalarWell(cornerRadius: ScalarRadius.row)
+                .padding(.horizontal, ScalarMetrics.rowInset)
+                .padding(.bottom, ScalarMetrics.rowInset)
+                .accessibilityLabel("Formula preview")
             }
         }
     }
 
-    private func glassLabel(for intensity: Double) -> String {
-        intensity < 0.52 ? "Frosted" : (intensity < 0.90 ? "Balanced" : "Airy")
-    }
-
     // MARK: - Engine
 
+    private var engineIsRunning: Bool {
+        vm.engineStatusText.lowercased().contains("running")
+    }
+
     private var engineTab: some View {
-        let isRunning = vm.engineStatusText.lowercased().contains("running")
-
-        return VStack(alignment: .leading, spacing: 16) {
-            SettingsGroup(title: "CAS Worker") {
-                SettingsRow(title: "Status") {
-                    HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: ScalarSpace.xxl) {
+            ScalarSection(
+                "Math Engine",
+                footer: "Scalar's symbolic engine runs as a separate process on your Mac. Restarting it clears its memory; your sheets aren't affected."
+            ) {
+                ScalarRow("Status") {
+                    HStack(spacing: ScalarSpace.m) {
                         HStack(spacing: 6) {
-                            Circle()
-                                .fill(isRunning ? ScalarBrand.accent : Color.secondary.opacity(0.5))
-                                .frame(width: 7, height: 7)
+                            ScalarStatusDot(color: engineIsRunning ? ScalarBrand.accent : ScalarBrand.inkTertiary)
                             Text(vm.engineStatusText)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(.secondary)
+                                .font(ScalarFont.caption)
+                                .foregroundStyle(ScalarBrand.inkSecondary)
+                                .lineLimit(1)
                         }
-                        Button("Restart") { onRestartEngine() }.controlSize(.small)
+                        .accessibilityElement(children: .combine)
+
+                        Button("Restart") { onRestartEngine() }
+                            .buttonStyle(ScalarButtonStyle())
                     }
                 }
 
-                HairlineDivider(inset: 14)
+                ScalarRowDivider()
 
-                SettingsRow(title: "Evaluation Timeout") {
-                    HStack(spacing: 10) {
-                        Slider(value: $settings.evalTimeoutSeconds, in: 1.0...15.0, step: 0.5).frame(width: 140)
+                ScalarRow("Time limit", caption: "Stops a calculation that takes longer than this.") {
+                    HStack(spacing: ScalarSpace.s) {
+                        Slider(value: $settings.evalTimeoutSeconds, in: 1.0...15.0, step: 0.5) {
+                            Text("Time limit")
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .frame(width: 132)
                         Text(String(format: "%.1f s", settings.evalTimeoutSeconds))
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(ScalarFont.mono)
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .frame(width: 44, alignment: .trailing)
+                            .foregroundStyle(ScalarBrand.inkSecondary)
+                            .frame(width: 40, alignment: .trailing)
                     }
                 }
 
-                HairlineDivider(inset: 14)
+                ScalarRowDivider()
 
-                SettingsRow(title: "Idle Sleep") {
-                    Picker("", selection: $settings.idleSleepMinutes) {
+                ScalarRow("Sleep when idle", caption: "Stops the engine after this long unused. It starts again with your next calculation.") {
+                    Picker("Sleep when idle", selection: $settings.idleSleepMinutes) {
                         Text("1 minute").tag(1)
                         Text("3 minutes").tag(3)
                         Text("5 minutes").tag(5)
@@ -463,7 +622,9 @@ struct SettingsView: View {
                         Text("30 minutes").tag(30)
                     }
                     .labelsHidden()
-                    .frame(width: 126)
+                    .pickerStyle(.menu)
+                    .tint(ScalarBrand.ink)
+                    .fixedSize()
                 }
             }
         }
@@ -471,8 +632,14 @@ struct SettingsView: View {
 
     // MARK: - Reference (Searchable Syntax & Shortcuts)
 
+    /// The Reference filter, or the sidebar search when the filter is empty.
+    private var effectiveReferenceQuery: String {
+        let own = referenceQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (own.isEmpty ? trimmedQuery : own).lowercased()
+    }
+
     private var filteredReferenceSections: [ReferenceSection] {
-        let query = referenceQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let query = effectiveReferenceQuery
         guard !query.isEmpty else { return Self.referenceSections }
         return Self.referenceSections.compactMap { section in
             if section.title.lowercased().contains(query) { return section }
@@ -484,43 +651,27 @@ struct SettingsView: View {
     }
 
     private var referenceTab: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                TextField("Filter syntax, functions, or shortcuts…", text: $referenceQuery)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12.5))
-                if !referenceQuery.isEmpty {
-                    Button { referenceQuery = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
+        VStack(alignment: .leading, spacing: ScalarSpace.xxl) {
+            VStack(alignment: .leading, spacing: ScalarSpace.s) {
+                ScalarSearchField(text: $referenceQuery, prompt: "Filter functions, syntax and shortcuts")
+                Text("Click an entry to copy it.")
+                    .font(ScalarFont.caption)
+                    .foregroundStyle(ScalarBrand.inkSecondary)
+                    .padding(.leading, ScalarSpace.xs)
             }
-            .padding(.horizontal, 10)
-            .frame(height: 30)
-            .scalarWell(cornerRadius: 8)
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08), lineWidth: 0.5)
-            )
 
             let sections = filteredReferenceSections
             if sections.isEmpty {
-                Text("No matching entries for “\(referenceQuery)”")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 28)
+                ScalarEmptyState(
+                    systemName: "text.magnifyingglass",
+                    title: "No Matches",
+                    message: "Nothing in the reference matches “\(effectiveReferenceQuery)”."
+                )
             } else {
                 ForEach(sections) { section in
-                    SettingsGroup(title: section.title) {
+                    ScalarSection(section.title) {
                         ForEach(Array(section.items.enumerated()), id: \.element.id) { index, item in
-                            if index > 0 { HairlineDivider(inset: 14) }
+                            if index > 0 { ScalarRowDivider() }
                             referenceRow(item)
                         }
                     }
@@ -536,35 +687,40 @@ struct SettingsView: View {
         return Button {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(item.copyText, forType: .string)
-            copiedRefID = item.id
+            withAnimation(.easeOut(duration: 0.12)) { copiedRefID = item.id }
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(1100))
-                if copiedRefID == item.id { copiedRefID = nil }
+                try? await Task.sleep(for: .milliseconds(1200))
+                if copiedRefID == item.id {
+                    withAnimation(.easeOut(duration: 0.16)) { copiedRefID = nil }
+                }
             }
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: ScalarSpace.m) {
                 Text(item.syntax)
                     .font(.system(size: 12, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(ScalarBrand.ink)
                     .lineLimit(1)
-                Spacer(minLength: 8)
-                Text(item.description)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                Spacer(minLength: ScalarSpace.s)
+                Text(isCopied ? "Copied" : item.description)
+                    .font(ScalarFont.caption)
+                    .foregroundStyle(isCopied ? ScalarBrand.accentText : ScalarBrand.inkSecondary)
                     .lineLimit(1)
                 Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
                     .font(.system(size: 10.5, weight: isCopied ? .semibold : .regular))
-                    .foregroundStyle(isCopied ? ScalarBrand.accentText : Color.secondary.opacity(0.65))
+                    .foregroundStyle(isCopied ? ScalarBrand.accentText : ScalarBrand.inkTertiary)
                     .frame(width: 14)
-                    .opacity(isCopied || isHovered ? 1.0 : 0.0)
+                    .opacity(isCopied || isHovered ? 1 : 0)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(isHovered ? Color.primary.opacity(0.035) : .clear)
+            .padding(.horizontal, ScalarMetrics.rowInset)
+            .frame(minHeight: 36)
+            .background(Color.primary.opacity(isHovered ? 0.04 : 0))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Click to copy")
+        .help("Copy \(item.copyText)")
+        .accessibilityLabel("\(item.syntax), \(item.description)")
+        .accessibilityHint("Copies \(item.copyText)")
         .onHover { hovering in
             hoveredRefID = hovering ? item.id : (hoveredRefID == item.id ? nil : hoveredRefID)
         }
@@ -573,145 +729,171 @@ struct SettingsView: View {
     // MARK: - Updates
 
     private var updatesTab: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            SettingsGroup(title: "Software Updates") {
-                SettingsRow(title: "Version") {
-                    Text("v\(updater.currentVersion)")
-                        .font(.system(size: 12.5, design: .monospaced))
-                        .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: ScalarSpace.xxl) {
+            ScalarSection {
+                updateSummary
+
+                if case .available(let release) = updater.state, !release.releaseNotes.isEmpty {
+                    ScalarRowDivider()
+                    Text(release.releaseNotes)
+                        .font(ScalarFont.caption)
+                        .foregroundStyle(ScalarBrand.inkSecondary)
+                        .lineLimit(4)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, ScalarMetrics.rowInset)
+                        .padding(.vertical, ScalarSpace.m)
                 }
 
-                HairlineDivider(inset: 14)
-
-                SettingsRow(title: "Last Checked") {
-                    Text(updater.lastCheckedAt?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(updater.lastCheckedAt == nil ? .tertiary : .secondary)
+                if case .downloading(let progress) = updater.state {
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                        .controlSize(.small)
+                        .padding(.horizontal, ScalarMetrics.rowInset)
+                        .padding(.bottom, ScalarMetrics.rowInset)
                 }
-
-                HairlineDivider(inset: 14)
-
-                SettingsToggleRow(title: "Check Automatically", isOn: $settings.automaticallyCheckForUpdates)
-
-                HairlineDivider(inset: 14)
-
-                updateStatusRow
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
 
                 if let installError {
-                    HairlineDivider(inset: 14)
-                    Text(installError)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(ScalarBrand.accentText)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
+                    ScalarRowDivider()
+                    HStack(alignment: .firstTextBaseline, spacing: ScalarSpace.s) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(ScalarBrand.accentText)
+                        Text(installError)
+                            .font(ScalarFont.caption)
+                            .foregroundStyle(ScalarBrand.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, ScalarMetrics.rowInset)
+                    .padding(.vertical, ScalarSpace.m)
                 }
             }
 
-            SettingsGroup(title: "Feed") {
-                HStack(spacing: 8) {
-                    TextField("GitHub Releases or appcast.json URL", text: $settings.updateFeedURL)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .focused($feedURLFocused)
-                        .scalarInputField(isFocused: feedURLFocused)
-                    Button("Reset") { settings.updateFeedURL = ScalarSettings.defaultUpdateFeedURL }
-                        .controlSize(.small)
+            ScalarSection("Options") {
+                ScalarToggleRow(
+                    title: "Check automatically",
+                    caption: "Looks for a new version once a day and tells you before installing anything.",
+                    isOn: $settings.automaticallyCheckForUpdates
+                )
+            }
+
+            ScalarSection("Advanced", footer: "A GitHub Releases API URL, or the URL of an appcast.json feed.") {
+                ScalarRow("Update feed") {
+                    if settings.updateFeedURL != ScalarSettings.defaultUpdateFeedURL {
+                        Button("Use Default") { settings.updateFeedURL = ScalarSettings.defaultUpdateFeedURL }
+                            .buttonStyle(ScalarButtonStyle())
+                    }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+
+                TextField("Update feed URL", text: $settings.updateFeedURL)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .focused($feedURLFocused)
+                    .scalarInputField(isFocused: feedURLFocused)
+                    .padding(.horizontal, ScalarMetrics.rowInset)
+                    .padding(.bottom, ScalarMetrics.rowInset)
+                    .accessibilityLabel("Update feed URL")
             }
         }
     }
 
-    @ViewBuilder
-    private var updateStatusRow: some View {
+    private var updateSummary: some View {
+        HStack(alignment: .center, spacing: ScalarSpace.m) {
+            ScalarBrandIcon(size: 40)
+
+            VStack(alignment: .leading, spacing: ScalarSpace.xxs) {
+                Text(updateHeadline)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(ScalarBrand.ink)
+                HStack(spacing: 6) {
+                    if case .checking = updater.state {
+                        ProgressView().controlSize(.mini)
+                    }
+                    Text(updateDetail)
+                        .font(ScalarFont.caption)
+                        .foregroundStyle(updateDetailIsError ? ScalarBrand.accentText : ScalarBrand.inkSecondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+
+            updateAction
+        }
+        .padding(ScalarMetrics.rowInset)
+    }
+
+    private var updateHeadline: String {
         switch updater.state {
-        case .idle:
-            HStack {
-                Text("Ready to check").font(.system(size: 12.5)).foregroundStyle(.secondary)
-                Spacer()
-                Button("Check Now") {
-                    installError = nil
-                    Task { await updater.checkForUpdates(userInitiated: true) }
-                }
-                .controlSize(.small)
+        case .available(let release): return "Scalar \(release.version) is available"
+        case .readyToInstall(let release, _): return "Scalar \(release.version) is ready to install"
+        case .downloading: return "Downloading Scalar…"
+        default: return "Scalar \(updater.currentVersion)"
+        }
+    }
+
+    private var updateDetailIsError: Bool {
+        if case .error = updater.state { return true }
+        return false
+    }
+
+    private var lastCheckedText: String {
+        guard let date = updater.lastCheckedAt else { return "Not checked yet" }
+        return "Checked \(date.formatted(.relative(presentation: .named)))"
+    }
+
+    private var updateDetail: String {
+        switch updater.state {
+        case .idle: return lastCheckedText
+        case .checking: return "Checking for updates…"
+        case .upToDate: return "Up to date · \(lastCheckedText.lowercased())"
+        case .available: return "You have \(updater.currentVersion)."
+        case .downloading(let progress): return "\(Int((progress * 100).rounded()))% downloaded"
+        case .readyToInstall: return "Scalar closes, installs the update and opens again."
+        case .error(let message): return message.isEmpty ? "Couldn't check for updates." : message
+        }
+    }
+
+    @ViewBuilder
+    private var updateAction: some View {
+        switch updater.state {
+        case .idle, .upToDate, .error:
+            Button(updateDetailIsError ? "Try Again" : "Check Now") {
+                installError = nil
+                Task { await updater.checkForUpdates(userInitiated: true) }
             }
-        case .checking:
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Checking…").font(.system(size: 12.5)).foregroundStyle(.secondary)
-                Spacer()
-            }
-        case .upToDate(let current):
-            HStack {
-                Text("Scalar \(current) is up to date").font(.system(size: 12.5)).foregroundStyle(.secondary)
-                Spacer()
-                Button("Check Now") {
-                    installError = nil
-                    Task { await updater.checkForUpdates(userInitiated: true) }
-                }
-                .controlSize(.small)
-            }
+            .buttonStyle(ScalarButtonStyle())
+        case .checking, .downloading:
+            EmptyView()
         case .available(let release):
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Scalar \(release.version) available").font(.system(size: 12.5, weight: .medium))
-                    Spacer()
-                    Button("Download & Install") {
-                        installError = nil
-                        Task { await updater.downloadUpdate(release) }
-                    }
-                    .buttonStyle(ScalarProminentButtonStyle(size: .small))
-                }
-                if !release.releaseNotes.isEmpty {
-                    Text(release.releaseNotes)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
+            Button("Download & Install") {
+                installError = nil
+                Task { await updater.downloadUpdate(release) }
+            }
+            .buttonStyle(ScalarProminentButtonStyle(size: .small))
+        case .readyToInstall(_, let localURL):
+            Button("Install & Relaunch") {
+                installError = nil
+                do { try updater.installAndRelaunch(from: localURL) } catch {
+                    installError = error.localizedDescription
                 }
             }
-        case .downloading(let progress):
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Downloading…").font(.system(size: 12.5)).foregroundStyle(.secondary)
-                    Spacer()
-                    Text("\(Int((progress * 100).rounded()))%")
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-                ProgressView(value: progress).progressViewStyle(.linear)
-            }
-        case .readyToInstall(let release, let localURL):
-            HStack {
-                Text("Scalar \(release.version) ready to install").font(.system(size: 12.5, weight: .medium))
-                Spacer()
-                Button("Install & Relaunch") {
-                    installError = nil
-                    do { try updater.installAndRelaunch(from: localURL) } catch {
-                        installError = error.localizedDescription
-                    }
-                }
-                .buttonStyle(ScalarProminentButtonStyle(size: .small))
-            }
-        case .error(let message):
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Update check failed").font(.system(size: 12.5)).foregroundStyle(ScalarBrand.accentText)
-                    Spacer()
-                    Button("Retry") {
-                        installError = nil
-                        Task { await updater.checkForUpdates(userInitiated: true) }
-                    }
-                    .controlSize(.small)
-                }
-                Text(message).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(2)
-            }
+            .buttonStyle(ScalarProminentButtonStyle(size: .small))
         }
     }
 
     private func updateLoginItem(enabled: Bool) {
         LoginItemService.setEnabled(enabled)
+    }
+
+    /// ⌘F focuses the sidebar search.
+    private var hiddenShortcuts: some View {
+        Button("") { searchFocused = true }
+            .keyboardShortcut("f", modifiers: .command)
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
     }
 
     // MARK: - Reference Data
@@ -778,7 +960,133 @@ struct SettingsView: View {
     ]
 }
 
-// MARK: - Quiet Settings Primitives
+// MARK: - Sidebar Surface
+
+/// The Settings sidebar's material. On macOS 26 it's a pane of Liquid Glass floating 8pt inside
+/// the window, its corners concentric with the window's, as in System Settings. Earlier systems
+/// get the standard vibrant sidebar, full height, with a hairline along its edge.
+private struct SettingsSidebarSurface: ViewModifier {
+    let inset: CGFloat
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            content
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: ScalarRadius.pane, style: .continuous))
+                .padding([.leading, .vertical], inset)
+        } else {
+            legacy(content)
+        }
+        #else
+        legacy(content)
+        #endif
+    }
+
+    private func legacy(_ content: Content) -> some View {
+        content
+            .background(
+                VisualEffectView(material: .sidebar, blendingMode: .behindWindow, isEmphasized: false)
+                    .ignoresSafeArea()
+            )
+            .overlay(alignment: .trailing) {
+                HairlineDivider(axis: .vertical)
+            }
+    }
+}
+
+// MARK: - Theme Swatches
+
+/// One choice of theme drawn as a small window in that theme, as System Settings shows them.
+private struct ThemeSwatch: View {
+    let theme: AppTheme
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: ScalarSpace.s) {
+                preview
+                    .frame(width: 84, height: 54)
+                    .clipShape(RoundedRectangle(cornerRadius: ScalarRadius.row, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: ScalarRadius.row, style: .continuous)
+                            .strokeBorder(ScalarBrand.borderStrong, lineWidth: 0.5)
+                    )
+                    .padding(3)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: ScalarRadius.row + 3, style: .continuous)
+                            .strokeBorder(ScalarBrand.accent, lineWidth: 2)
+                            .opacity(isSelected ? 1 : 0)
+                    )
+
+                Text(theme.displayName)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? ScalarBrand.accentText : ScalarBrand.inkSecondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(theme.displayName) theme")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var preview: some View {
+        switch theme {
+        case .light:
+            ThemeMiniWindow(isDark: false)
+        case .dark:
+            ThemeMiniWindow(isDark: true)
+        case .system:
+            HStack(spacing: 0) {
+                ThemeMiniWindow(isDark: false)
+                    .frame(width: 84)
+                    .frame(width: 42, alignment: .leading)
+                    .clipped()
+                ThemeMiniWindow(isDark: true)
+                    .frame(width: 84)
+                    .frame(width: 42, alignment: .trailing)
+                    .clipped()
+            }
+        }
+    }
+}
+
+/// A tiny Scalar window: the ground, three window controls and a card holding a molten stroke.
+private struct ThemeMiniWindow: View {
+    let isDark: Bool
+
+    var body: some View {
+        let ground = Color(nsColor: .scalarHex(isDark ? 0x0B0C0E : 0xF4F5F7))
+        let card = Color(nsColor: .scalarHex(isDark ? 0x1E2026 : 0xFFFFFF))
+        let mark = isDark ? Color.white.opacity(0.22) : Color.black.opacity(0.14)
+
+        ZStack(alignment: .topLeading) {
+            ground
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 3) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        Circle().fill(mark).frame(width: 4.5, height: 4.5)
+                    }
+                }
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(card)
+                    .frame(height: 26)
+                    .overlay(alignment: .leading) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Capsule().fill(ScalarBrand.molten).frame(width: 22, height: 3)
+                            Capsule().fill(mark).frame(width: 34, height: 3)
+                        }
+                        .padding(.leading, 7)
+                    }
+            }
+            .padding(7)
+        }
+    }
+}
+
+// MARK: - Reference Model
 
 private struct ReferenceSection: Identifiable {
     let title: String
@@ -796,65 +1104,5 @@ private struct ReferenceItem: Identifiable {
         self.syntax = syntax
         self.description = description
         self.copyText = copy ?? syntax
-    }
-}
-
-private struct SettingsGroup<Content: View>: View {
-    let title: String
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 2)
-
-            VStack(alignment: .leading, spacing: 0) {
-                content()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .scalarRaised(cornerRadius: 10, elevation: .low)
-        }
-    }
-}
-
-private struct SettingsRow<Control: View>: View {
-    let title: String
-    var caption: String? = nil
-    @ViewBuilder var control: () -> Control
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13)).foregroundStyle(.primary)
-                if let caption {
-                    Text(caption).font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            control()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .frame(minHeight: 38)
-    }
-}
-
-private struct SettingsToggleRow: View {
-    let title: String
-    var caption: String? = nil
-    @Binding var isOn: Bool
-    var disabled: Bool = false
-
-    var body: some View {
-        SettingsRow(title: title, caption: caption) {
-            Toggle("", isOn: $isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .disabled(disabled)
-        }
-        .opacity(disabled ? 0.5 : 1.0)
     }
 }

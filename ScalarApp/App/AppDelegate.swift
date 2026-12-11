@@ -470,7 +470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         )
 
-        let defaultSize = NSSize(width: 660, height: 490)
+        let defaultSize = NSSize(width: 780, height: 580)
         let hosting = NSHostingController(rootView: settingsView)
         hosting.safeAreaRegions = []
         hosting.sizingOptions = []
@@ -493,7 +493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.title = "Settings"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.minSize = NSSize(width: 620, height: 440)
+        window.minSize = NSSize(width: 700, height: 480)
         window.isMovableByWindowBackground = false
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed

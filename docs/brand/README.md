@@ -106,16 +106,46 @@ of icon tiles and held keys. There is no free-floating orange haze behind conten
 | `ScalarAmbientLight` | Behind the welcome tour, Workbench, Settings, About, Update | One neutral light from above: a faint white sheen and a slightly deeper floor. Never coloured |
 | `ScalarCastLight` | Inside the Quick Bar glass | The warm light the molten ƒ throws into the glass from where it sits: an orange core and a wide amber edge, capped so tertiary text keeps 4.5:1 |
 | `ScalarMoltenGlow` | Under the 3D ƒ and the icon in About and Update | The website's `molten-glow`: a strong core and a wide faint edge |
-| `scalarRaised` | Cards, setting groups, inspector cards, the menu bar mock | The website's `glass`: translucent glass (78% at the top, 58% below), a 135° specular rim, a 0.5pt edge and a shade along the foot. It sits on a neutral contact shadow and a long soft drop, cut out under the glass so they never show through. Selected: a molten rim, and the glass throws orange light |
+| `scalarRaised` | Setting groups and inspector sections (`.flush`: rim and contact shadow, no drop), cards and the menu bar mock | The website's `glass`: translucent glass (78% at the top, 58% below), a 135° specular rim, a 0.5pt edge and a shade along the foot. It sits on a neutral contact shadow and a long soft drop, cut out under the glass so they never show through. Selected: a molten rim, and the glass throws orange light |
 | `scalarGlassChip` | Example chips in the welcome tour | The website's `glass-chip`: surface at 55%, a strong hairline, a top rim |
 | `scalarWell` | Math previews, the shortcut keys in About, the Reference search field | The well colour with a neutral inner shadow along the top edge |
 | `scalarInputField` | Plot range fields, the update feed URL | A surface field with a strong hairline. Focused: a molten ring and a soft halo |
 | `ScalarAccentWash` | Selected plot-mode pills, the active example chip | Orange light behind the label, a fine molten rim, a white top rim. Label in `accentText` |
 | `ScalarAccentGloss` | Tour progress | The molten gradient lit from the top, a fine rim, a little cast light. No text on it |
 | `ScalarProminentButtonStyle` | The one primary action on a screen; the default buttons in Update | The website's `action-button`: ink capsule (graphite by day, white by night) and a specular top edge. On hover, a pool of molten light rises from below. Scales to 0.97 on press |
-| `ScalarIconTile` | Feature icons, Settings sidebar | A small keycap plate with the symbol in molten glass and its orange light behind it. Not selected: a glass chip with the symbol in secondary ink |
+| `ScalarIconTile` | Feature icons in the welcome tour | A small keycap plate with the symbol in molten glass and its orange light behind it. Not selected: a glass chip with the symbol in secondary ink |
 | Keycaps | Welcome tour shortcut step | The website's keycaps: key-top to key-bottom face, key-side base, specular rim. Held keys take an orange wash, a molten edge and cast light |
 | Quick Bar glass | `FloatingPanelController.adaptiveGlassTint` | System Liquid Glass with a neutral tint at the user's Glass opacity: white by day, `#1C1E24` by night. Lit from the ƒ by `ScalarCastLight` |
+
+## Layout
+
+Settings, the Workbench, About and Update share one set of tokens and components, all in
+`ScalarBrand.swift`. The aim is the calm of System Settings: related things sit tight, groups
+breathe, and every control is a standard one the user already knows.
+
+| Token | Values | Use |
+| --- | --- | --- |
+| `ScalarSpace` | 2, 4, 8, 12, 16, 20, 24, 32 | Every padding and gap. 2 between a label and its caption, 8 between a section title and its card, 16 between a row's label and its control, 24 between sections and around window content |
+| `ScalarRadius` | 6, 8, 12, 18 | Fields and keycaps, rows and highlights, cards, the floating sidebar. Nested shapes step down so corners stay concentric |
+| `ScalarMetrics` | 52 / 44 / 30 | Toolbar band, side pane header, status bar. Rows are at least 44 tall with a 14 inset; compact controls are 24, fields 28 |
+| `ScalarFont` | 15 / 13 / 12 / 11.5 / 11 | Window title, section title and body, pane title and controls, captions, meta. SF Pro only, at a 1.1–1.2 ratio |
+
+| Component | Where | How |
+| --- | --- | --- |
+| `ScalarSection` | Settings, Inspector, About | A title in ink above one flush glass card, with an optional footnote below |
+| `ScalarRow`, `ScalarToggleRow`, `ScalarRowDivider` | Settings, About | A label with a caption that says what the setting does, and its control on the trailing edge. Dividers are inset from the leading edge. A row whose text matches the Settings search takes the accent wash |
+| `ScalarSegmentedControl` | Angle unit, imaginary unit, plot type | The selected segment holds the accent wash and its label is set in `accentText`; the light slides between segments. `.inset` on cards, `.glass` on the canvas |
+| `ScalarStepper` | Significant digits | − value + on a recessed track, adjustable with VoiceOver |
+| `ScalarButtonStyle` | Every secondary action | A glass chip capsule with an ink label. `.destructive` sets the label in red. The one primary action on a screen stays `ScalarProminentButtonStyle` |
+| `ScalarSearchField` | Settings sidebar, Reference, History | A recessed field with a magnifier and a clear button. Escape clears it; focus draws a molten ring |
+| `ScalarModeToggle` | Quick Bar, Workbench toolbar | The RAD and j toggles on one Liquid Glass capsule |
+| `ScalarEmptyState` | History, Inspector, plots, Reference | A quiet symbol, a short title, and one line that says what to do next |
+
+**Settings.** The sidebar is a pane of Liquid Glass floating 8pt inside the window on macOS 26,
+as in System Settings, and the standard vibrant sidebar before that. Its search field (⌘F)
+filters the pages and lights up every matching row. The page title sits in the toolbar band, level
+with the window controls. Pop-up menus stay native and are tinted ink, so the menu chevron never
+turns orange.
 
 ## Plots
 

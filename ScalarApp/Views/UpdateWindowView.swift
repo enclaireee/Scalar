@@ -12,8 +12,8 @@ struct UpdateWindowView: View {
     @State private var installError: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 16) {
+        VStack(alignment: .leading, spacing: ScalarSpace.l) {
+            HStack(alignment: .top, spacing: ScalarSpace.l) {
                 ScalarBrandIcon(size: 56 * 824 / 1024)
                     .frame(width: 56, height: 56)
                     .background {
@@ -22,9 +22,10 @@ struct UpdateWindowView: View {
                             .offset(y: 8)
                     }
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: ScalarSpace.xs) {
                     headerContent
                 }
+                .padding(.top, ScalarSpace.xs)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
@@ -35,26 +36,27 @@ struct UpdateWindowView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(ScalarBrand.accentText)
                     Text(installError)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+                        .font(ScalarFont.caption)
+                        .foregroundStyle(ScalarBrand.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: ScalarSpace.m) {
                 if let checked = updater.lastCheckedAt {
                     Text("Checked \(checked.formatted(date: .omitted, time: .shortened))")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
+                        .font(ScalarFont.meta)
+                        .foregroundStyle(ScalarBrand.inkTertiary)
                 }
-                Spacer(minLength: 8)
-                HStack(spacing: 8) {
+                Spacer(minLength: ScalarSpace.s)
+                HStack(spacing: ScalarSpace.s) {
                     footerButtons
                 }
+                .buttonStyle(ScalarButtonStyle(size: .regular))
             }
-            .padding(.top, 2)
+            .padding(.top, ScalarSpace.xs)
         }
-        .padding(24)
+        .padding(ScalarSpace.xxl)
         .frame(width: 448)
         .scalarWindowRoot()
         .background {
@@ -79,18 +81,18 @@ struct UpdateWindowView: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(ScalarBrand.accentText)
-                Text("Scalar is Up to Date")
+                Text("Scalar Is Up to Date")
                     .font(.system(size: 15, weight: .semibold))
             }
-            Text("Version \(current) is currently the newest version available.")
+            Text("Version \(current) is the newest version.")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
         case .available(let release):
-            Text("A New Version of Scalar is Available")
+            Text("A New Version of Scalar Is Available")
                 .font(.system(size: 15, weight: .semibold))
-            Text("Scalar \(release.version) is ready — you have \(updater.currentVersion).")
+            Text("Scalar \(release.version) is ready. You have \(updater.currentVersion).")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -110,7 +112,7 @@ struct UpdateWindowView: View {
                 Text("Ready to Install Scalar \(release.version)")
                     .font(.system(size: 15, weight: .semibold))
             }
-            Text("Scalar will close briefly, replace the app bundle, and relaunch automatically.")
+            Text("Scalar closes for a moment, installs the update and opens again.")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -164,14 +166,7 @@ struct UpdateWindowView: View {
                         .padding(12)
                 }
                 .frame(height: 132)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color(nsColor: .textBackgroundColor).opacity(0.7))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                )
+                .scalarWell(cornerRadius: ScalarRadius.row)
             }
 
         case .downloading(let progress):
@@ -186,10 +181,7 @@ struct UpdateWindowView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(ScalarBrand.accent.opacity(0.08))
-                )
+                .scalarWell(cornerRadius: ScalarRadius.row)
 
         case .upToDate, .readyToInstall:
             EmptyView()

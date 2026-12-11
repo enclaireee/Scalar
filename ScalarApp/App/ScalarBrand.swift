@@ -586,6 +586,9 @@ struct ScalarMoltenGlow: View {
 
 /// How far a glass surface sits above its canvas.
 enum ScalarElevation {
+    /// Grouped settings and inspector sections: the glass and its contact shadow only, no drop.
+    /// Elevation is declared once, by the rim, so dense screens stay calm.
+    case flush
     /// Groups and inline cards: a short, tight shadow.
     case low
     /// Hero cards and demos: the website's long, soft shadow.
@@ -637,7 +640,17 @@ private struct ScalarGlassPanelModifier: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let dark = colorScheme == .dark
-        let low = elevation == .low
+        let drop: (radius: CGFloat, y: CGFloat) = {
+            switch elevation {
+            case .flush: return isSelected ? (8, 3) : (0, 0)
+            case .low: return (7, 4)
+            case .medium: return (22, 14)
+            }
+        }()
+        let farColor: Color = {
+            if isSelected { return ScalarBrand.castLight }
+            return elevation == .flush ? Color.clear : ScalarBrand.shadowFar
+        }()
 
         content
             // Clip the content only; the glass and its shadow are drawn behind it, unclipped.
@@ -647,9 +660,9 @@ private struct ScalarGlassPanelModifier: ViewModifier {
                     ScalarOuterShadow(
                         cornerRadius: cornerRadius,
                         near: ScalarBrand.shadowNear,
-                        far: isSelected ? ScalarBrand.castLight : ScalarBrand.shadowFar,
-                        farRadius: low ? 7 : 22,
-                        farY: low ? 4 : 14
+                        far: farColor,
+                        farRadius: drop.radius,
+                        farY: drop.y
                     )
                     // The body of the glass: denser where the light enters at the top.
                     shape.fill(
@@ -1095,5 +1108,600 @@ struct ScalarIconTile: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Layout Tokens
+
+/// Scalar's spacing scale: a 4pt base with the in-between steps an 8pt grid misses. Paddings, gaps
+/// and insets across the app come from here, so related things sit tight and groups breathe.
+enum ScalarSpace {
+    /// Between a label and its caption.
+    static let xxs: CGFloat = 2
+    static let xs: CGFloat = 4
+    /// Inside a control, between an icon and its label, between a section title and its card.
+    static let s: CGFloat = 8
+    static let m: CGFloat = 12
+    /// Between a row's label and its control; the inset of pane content.
+    static let l: CGFloat = 16
+    static let xl: CGFloat = 20
+    /// Between sections; the margin of a window's content.
+    static let xxl: CGFloat = 24
+    static let xxxl: CGFloat = 32
+}
+
+/// Corner radii, from the smallest control to the floating sidebar. Nested shapes step down so
+/// their corners stay concentric (a pane inset 8pt in a 26pt window corner takes 18pt).
+enum ScalarRadius {
+    /// Fields, keycaps and small chips.
+    static let control: CGFloat = 6
+    /// Rows, hover and selection highlights, search fields.
+    static let row: CGFloat = 8
+    /// Grouped sections and cards.
+    static let card: CGFloat = 12
+    /// The floating Liquid Glass sidebar.
+    static let pane: CGFloat = 18
+}
+
+/// Fixed sizes shared by every window.
+enum ScalarMetrics {
+    /// The unified titlebar and toolbar band.
+    static let toolbarHeight: CGFloat = 52
+    /// The header band of a side pane (History, Inspector).
+    static let paneHeaderHeight: CGFloat = 44
+    /// The quiet status bar along the foot of a window.
+    static let statusBarHeight: CGFloat = 30
+    /// Compact controls inside rows (segmented controls, steppers, buttons).
+    static let controlHeight: CGFloat = 24
+    /// Search and text fields.
+    static let fieldHeight: CGFloat = 28
+    /// The minimum height of a settings row.
+    static let rowMinHeight: CGFloat = 44
+    /// The horizontal inset of rows inside a card, and the leading inset of their dividers.
+    static let rowInset: CGFloat = 14
+}
+
+/// The type scale: SF Pro at a tight 1.1–1.2 ratio, one family for every role.
+enum ScalarFont {
+    /// Window titles in the toolbar band.
+    static let windowTitle = Font.system(size: 15, weight: .semibold)
+    /// Section titles above a card.
+    static let sectionTitle = Font.system(size: 13, weight: .semibold)
+    /// Side pane headers (History, Inspector).
+    static let paneTitle = Font.system(size: 12, weight: .semibold)
+    /// Row labels and body text.
+    static let body = Font.system(size: 13)
+    /// Labels inside compact controls.
+    static let control = Font.system(size: 12, weight: .medium)
+    /// Explanations under a row label, footnotes under a section.
+    static let caption = Font.system(size: 11.5)
+    /// Counts, status lines and other meta text.
+    static let meta = Font.system(size: 11)
+    /// Literal input, syntax and values.
+    static let mono = Font.system(size: 12, design: .monospaced)
+}
+
+// MARK: - Search Highlight
+
+private struct ScalarSearchHighlightKey: EnvironmentKey {
+    static let defaultValue: String = ""
+}
+
+extension EnvironmentValues {
+    /// Text being searched for. Rows whose label or caption contain it light up, so a search in
+    /// Settings shows exactly where a setting lives.
+    var scalarSearchHighlight: String {
+        get { self[ScalarSearchHighlightKey.self] }
+        set { self[ScalarSearchHighlightKey.self] = newValue }
+    }
+}
+
+// MARK: - Sections and Rows
+
+/// A titled group of rows on one pane of glass, as in System Settings. The title sits above the
+/// card in ink, an optional footnote below it in secondary ink.
+struct ScalarSection<Content: View>: View {
+    let title: String?
+    let footer: String?
+    let content: Content
+
+    init(_ title: String? = nil, footer: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.footer = footer
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ScalarSpace.s) {
+            if let title {
+                Text(title)
+                    .font(ScalarFont.sectionTitle)
+                    .foregroundStyle(ScalarBrand.ink)
+                    .padding(.leading, ScalarSpace.xs)
+                    .accessibilityAddTraits(.isHeader)
+            }
+
+            VStack(alignment: .leading, spacing: 0) {
+                content
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .scalarRaised(cornerRadius: ScalarRadius.card, elevation: .flush, clips: true)
+
+            if let footer {
+                Text(footer)
+                    .font(ScalarFont.caption)
+                    .foregroundStyle(ScalarBrand.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, ScalarSpace.xs)
+            }
+        }
+    }
+}
+
+/// One setting: a label with an optional caption that explains it, and its control on the
+/// trailing edge. Lights up while a search matches it.
+struct ScalarRow<Accessory: View>: View {
+    let title: String
+    let caption: String?
+    let isEnabled: Bool
+    let accessory: Accessory
+
+    @Environment(\.scalarSearchHighlight) private var highlight
+
+    init(
+        _ title: String,
+        caption: String? = nil,
+        isEnabled: Bool = true,
+        @ViewBuilder accessory: () -> Accessory
+    ) {
+        self.title = title
+        self.caption = caption
+        self.isEnabled = isEnabled
+        self.accessory = accessory()
+    }
+
+    private var isHighlighted: Bool {
+        let query = highlight.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return false }
+        return title.lowercased().contains(query) || (caption?.lowercased().contains(query) ?? false)
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: ScalarSpace.l) {
+            VStack(alignment: .leading, spacing: ScalarSpace.xxs) {
+                Text(title)
+                    .font(ScalarFont.body)
+                    .foregroundStyle(ScalarBrand.ink)
+                if let caption {
+                    Text(caption)
+                        .font(ScalarFont.caption)
+                        .foregroundStyle(ScalarBrand.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(isEnabled ? 1 : 0.5)
+
+            accessory
+        }
+        .padding(.horizontal, ScalarMetrics.rowInset)
+        .padding(.vertical, 10)
+        .frame(minHeight: ScalarMetrics.rowMinHeight)
+        .background {
+            ScalarAccentWash(shape: RoundedRectangle(cornerRadius: ScalarRadius.row, style: .continuous))
+                .padding(ScalarSpace.xs)
+                .opacity(isHighlighted ? 1 : 0)
+        }
+        .animation(.easeOut(duration: 0.18), value: isHighlighted)
+    }
+}
+
+/// A row with a switch, labelled for VoiceOver by its title.
+struct ScalarToggleRow: View {
+    let title: String
+    var caption: String? = nil
+    @Binding var isOn: Bool
+    var isEnabled: Bool = true
+
+    var body: some View {
+        ScalarRow(title, caption: caption, isEnabled: isEnabled) {
+            Toggle(title, isOn: $isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .disabled(!isEnabled)
+        }
+    }
+}
+
+/// The hairline between rows of a card, inset from the leading edge like the system's.
+struct ScalarRowDivider: View {
+    var body: some View {
+        HairlineDivider()
+            .padding(.leading, ScalarMetrics.rowInset)
+    }
+}
+
+// MARK: - Segmented Control
+
+/// A compact segmented control in the brand's selection language: the chosen segment holds a
+/// wash of orange light with its label in Kiln, and the light slides between segments.
+/// `.inset` sits on a card (a recessed track); `.glass` sits on the canvas or in a toolbar.
+struct ScalarSegmentedControl<Value: Hashable>: View {
+    enum Style {
+        case inset, glass
+    }
+
+    struct Option: Identifiable {
+        let value: Value
+        let label: String
+        var id: Value { value }
+    }
+
+    @Binding var selection: Value
+    let options: [Option]
+    var segmentWidth: CGFloat? = nil
+    var style: Style = .inset
+    var height: CGFloat = 22
+
+    @Namespace private var thumbSpace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(
+        selection: Binding<Value>,
+        options: [(Value, String)],
+        segmentWidth: CGFloat? = nil,
+        style: Style = .inset,
+        height: CGFloat = 22
+    ) {
+        self._selection = selection
+        self.options = options.map { Option(value: $0.0, label: $0.1) }
+        self.segmentWidth = segmentWidth
+        self.style = style
+        self.height = height
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options) { option in
+                segment(option)
+            }
+        }
+        .padding(ScalarSpace.xxs)
+        .background(track)
+        .fixedSize()
+    }
+
+    private func segment(_ option: Option) -> some View {
+        let isSelected = option.value == selection
+
+        return Button {
+            guard !isSelected else { return }
+            withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .timingCurve(0.16, 1, 0.3, 1, duration: 0.3)) {
+                selection = option.value
+            }
+        } label: {
+            Text(option.label)
+                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? ScalarBrand.accentText : ScalarBrand.inkSecondary)
+                .lineLimit(1)
+                .padding(.horizontal, ScalarSpace.m)
+                .frame(width: segmentWidth)
+                .frame(height: height)
+                .background {
+                    if isSelected {
+                        ScalarAccentWash(shape: Capsule(style: .continuous))
+                            .matchedGeometryEffect(id: "thumb", in: thumbSpace)
+                    }
+                }
+                .contentShape(Capsule(style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(option.label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var track: some View {
+        switch style {
+        case .inset:
+            Capsule(style: .continuous)
+                .fill(ScalarBrand.well)
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(ScalarBrand.border, lineWidth: 0.5)
+                )
+        case .glass:
+            Color.clear
+                .scalarGlassCapsule(interactive: false)
+        }
+    }
+}
+
+// MARK: - Stepper
+
+/// A compact − value + stepper on a recessed track, adjustable with VoiceOver.
+struct ScalarStepper: View {
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    let label: String
+
+    var body: some View {
+        HStack(spacing: 0) {
+            stepButton(systemName: "minus", isEnabled: value > range.lowerBound) { step(by: -1) }
+
+            Text("\(value)")
+                .font(.system(size: 12.5, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(ScalarBrand.ink)
+                .frame(minWidth: 26)
+                .contentTransition(.numericText(value: Double(value)))
+
+            stepButton(systemName: "plus", isEnabled: value < range.upperBound) { step(by: 1) }
+        }
+        .padding(ScalarSpace.xxs)
+        .background(Capsule(style: .continuous).fill(ScalarBrand.well))
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(ScalarBrand.border, lineWidth: 0.5)
+                .allowsHitTesting(false)
+        )
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(value)")
+        .accessibilityAdjustableAction { direction in
+            if direction == .increment {
+                step(by: 1)
+            } else if direction == .decrement {
+                step(by: -1)
+            }
+        }
+    }
+
+    private func step(by delta: Int) {
+        let next = min(max(value + delta, range.lowerBound), range.upperBound)
+        guard next != value else { return }
+        withAnimation(.snappy(duration: 0.18, extraBounce: 0)) {
+            value = next
+        }
+    }
+
+    private func stepButton(systemName: String, isEnabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 9.5, weight: .bold))
+                .foregroundStyle(isEnabled ? ScalarBrand.ink : ScalarBrand.inkTertiary)
+                .frame(width: 22, height: 20)
+                .contentShape(Capsule(style: .continuous))
+        }
+        .buttonStyle(ScalarHoverButtonStyle(cornerRadius: 10))
+        .disabled(!isEnabled)
+    }
+}
+
+// MARK: - Secondary Buttons
+
+/// Scalar's everyday button: a capsule of glass with an ink label, brighter on hover. Destructive
+/// buttons set their label in red, the one place red means "this can't be undone".
+/// The primary action of a screen uses `ScalarProminentButtonStyle` instead.
+struct ScalarButtonStyle: ButtonStyle {
+    enum Role {
+        case standard, destructive
+    }
+
+    var role: Role = .standard
+    var size: ScalarProminentButtonStyle.Size = .small
+
+    func makeBody(configuration: Configuration) -> some View {
+        ScalarButtonBody(configuration: configuration, role: role, size: size)
+    }
+}
+
+private struct ScalarButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let role: ScalarButtonStyle.Role
+    let size: ScalarProminentButtonStyle.Size
+
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var height: CGFloat {
+        switch size {
+        case .small: return ScalarMetrics.controlHeight
+        case .regular: return 28
+        case .large: return 32
+        }
+    }
+
+    var body: some View {
+        let shape = Capsule(style: .continuous)
+        let pressed = configuration.isPressed
+
+        configuration.label
+            .font(.system(size: size == .small ? 12 : 13, weight: .medium))
+            .foregroundStyle(role == .destructive ? Color(nsColor: .systemRed) : ScalarBrand.ink)
+            .lineLimit(1)
+            .padding(.horizontal, size == .small ? ScalarSpace.m : ScalarSpace.l)
+            .frame(height: height)
+            .background(
+                shape.fill(Color.primary.opacity(pressed ? 0.10 : (hovered && isEnabled ? 0.05 : 0)))
+            )
+            .scalarGlassChip(in: shape)
+            .scaleEffect(pressed && !reduceMotion ? 0.97 : 1)
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(shape)
+            .animation(.easeOut(duration: 0.12), value: hovered)
+            .animation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.16), value: pressed)
+            .onHover { hovered = $0 }
+    }
+}
+
+// MARK: - Search Field
+
+/// The search field used in every pane: a quiet recessed field with a magnifier, a clear button
+/// once there's text, Escape to clear, and a molten ring while focused.
+struct ScalarSearchField: View {
+    @Binding var text: String
+    var prompt: String = "Search"
+    var focus: FocusState<Bool>.Binding? = nil
+
+    @FocusState private var ownFocus: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isFocused: Bool {
+        focus?.wrappedValue ?? ownFocus
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: ScalarRadius.row, style: .continuous)
+
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(ScalarBrand.inkTertiary)
+                .accessibilityHidden(true)
+
+            field
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
+                .foregroundStyle(ScalarBrand.ink)
+                .onKeyPress(.escape) {
+                    guard !text.isEmpty else { return .ignored }
+                    text = ""
+                    return .handled
+                }
+
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(ScalarBrand.inkTertiary)
+                }
+                .buttonStyle(.plain)
+                .help("Clear")
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 9)
+        .frame(height: ScalarMetrics.fieldHeight)
+        .background(shape.fill(Color.primary.opacity(colorScheme == .dark ? 0.07 : 0.05)))
+        .overlay(
+            shape
+                .strokeBorder(isFocused ? ScalarBrand.accent : ScalarBrand.border, lineWidth: isFocused ? 1 : 0.5)
+                .allowsHitTesting(false)
+        )
+        .animation(.easeOut(duration: 0.15), value: isFocused)
+    }
+
+    @ViewBuilder
+    private var field: some View {
+        let base = TextField(
+            "",
+            text: $text,
+            prompt: Text(prompt).foregroundStyle(ScalarBrand.inkTertiary)
+        )
+        if let focus {
+            base.focused(focus)
+        } else {
+            base.focused($ownFocus)
+        }
+    }
+}
+
+// MARK: - Status Dot
+
+/// A small dot that carries state next to a label: molten while something runs, green or red
+/// only where they mean healthy or failed.
+struct ScalarStatusDot: View {
+    var color: Color
+    var size: CGFloat = 7
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Empty States
+
+/// The empty state of a pane: one quiet symbol, a short title and a line that teaches what to do.
+struct ScalarEmptyState: View {
+    let systemName: String
+    let title: String
+    var message: String? = nil
+
+    var body: some View {
+        VStack(spacing: ScalarSpace.s) {
+            Image(systemName: systemName)
+                .font(.system(size: 20, weight: .light))
+                .foregroundStyle(ScalarBrand.inkTertiary)
+                .padding(.bottom, ScalarSpace.xxs)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(ScalarBrand.inkSecondary)
+            if let message {
+                Text(message)
+                    .font(ScalarFont.caption)
+                    .foregroundStyle(ScalarBrand.inkTertiary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: 240)
+        .padding(.horizontal, ScalarSpace.l)
+        .padding(.vertical, ScalarSpace.xxxl)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - Mode Toggle
+
+/// The RAD | j capsule shared by the Quick Bar and the Workbench toolbar: two one-click toggles
+/// on a single piece of Liquid Glass.
+struct ScalarModeToggle: View {
+    let angleLabel: String
+    let imaginaryLabel: String
+    var height: CGFloat = 28
+    var onToggleAngle: () -> Void
+    var onToggleImaginary: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: onToggleAngle) {
+                Text(angleLabel)
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(ScalarBrand.ink)
+                    .padding(.horizontal, 10)
+                    .frame(height: height)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Switch between radians and degrees")
+            .accessibilityLabel("Angle unit, \(angleLabel)")
+
+            HairlineDivider(axis: .vertical)
+                .frame(height: 12)
+
+            Button(action: onToggleImaginary) {
+                Text(imaginaryLabel)
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(ScalarBrand.ink)
+                    .padding(.horizontal, 10)
+                    .frame(height: height)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Switch the imaginary unit between j and i")
+            .accessibilityLabel("Imaginary unit, \(imaginaryLabel)")
+        }
+        .scalarGlassCapsule(interactive: true)
+        .fixedSize()
     }
 }
