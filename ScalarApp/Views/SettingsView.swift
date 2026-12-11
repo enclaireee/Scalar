@@ -949,11 +949,14 @@ struct SettingsView: View {
             ReferenceItem("f(x) = sin(x)/x", "Define function"),
             ReferenceItem("# Heading / // note", "Section heading or comment", copy: "# Heading"),
             ReferenceItem("⌥Space", "Toggle Quick Bar"),
+            ReferenceItem("↩", "Quick Bar: copy the answer, save it to History and close"),
+            ReferenceItem("↑ / ↓", "Quick Bar: step through History"),
             ReferenceItem("⌘↩", "Open in Workbench"),
             ReferenceItem("⌘N", "New Workbench window"),
             ReferenceItem("⌘T", "New sheet tab"),
             ReferenceItem("⌘E", "Export / Actions menu"),
-            ReferenceItem("⌘⌫", "Delete scratchpad line"),
+            ReferenceItem("⌘⌫", "Clear to line start; on an empty line, delete it"),
+            ReferenceItem("⌘Z", "Undo a deleted line, closed sheet or cleared History"),
             ReferenceItem("⌥↑ / ⌥↓", "Reorder scratchpad line"),
             ReferenceItem("⌘,", "Open Settings")
         ])

@@ -407,6 +407,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.onPanelShown = { [weak self] in
             self?._viewModel?.focusTrigger &+= 1
         }
+        controller.onPanelHidden = { [weak self] in
+            // An answer that was read and dismissed (Esc, click away) still lands in History.
+            self?._viewModel?.quickPanelDidHide()
+        }
         self.panelController = controller
         return controller
     }

@@ -167,6 +167,9 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: window)
 
         window.delegate = self
+        // Line, sheet and History deletions register on the window's own undo manager, the same
+        // one the text fields use, so ⌘Z undoes typing and deletions in the order they happened.
+        viewModel.undoManager = window.undoManager
         positionWindow(window, cascadingFrom: referenceWindow)
         syncWindowTitle()
         startObservingWindowTitle()

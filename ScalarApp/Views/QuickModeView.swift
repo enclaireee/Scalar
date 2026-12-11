@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import ScalarCore
 
@@ -21,6 +22,33 @@ private extension View {
                 }
             )
         }
+    }
+}
+
+/// Bridges Scalar's own keyboard shortcuts with the text field being edited, so a shortcut that
+/// means something in a text field (⌘C with a selection, ⌘⌫ with text) keeps its macOS meaning.
+@MainActor
+enum FieldEditorBridge {
+    /// The field editor of the text field being edited in the key window, if any.
+    static var activeEditor: NSTextView? {
+        NSApp.keyWindow?.firstResponder as? NSTextView
+    }
+
+    /// True when the user has selected text in the field being edited.
+    static var hasSelection: Bool {
+        (activeEditor?.selectedRange().length ?? 0) > 0
+    }
+
+    /// True when a text field is being edited and holds text.
+    static var hasText: Bool {
+        !(activeEditor?.string.isEmpty ?? true)
+    }
+
+    /// Sends a standard editing action (copy:, deleteToBeginningOfLine:, …) to the field being edited.
+    @discardableResult
+    static func send(_ action: Selector) -> Bool {
+        guard let editor = activeEditor else { return false }
+        return NSApp.sendAction(action, to: editor, from: nil)
     }
 }
 
@@ -165,7 +193,9 @@ struct QuickModeView: View {
             TextField(
                 "",
                 text: $vm.quickInput,
-                prompt: Text("Calculate, solve, or plot…")
+                prompt: Text(vm.historyStore.entries.isEmpty
+                    ? "Calculate, solve, or plot…"
+                    : "Calculate, solve, or plot…   ↑ for history")
                     .foregroundStyle(Color.primary.opacity(0.48))
             )
             .textFieldStyle(.plain)
@@ -175,10 +205,19 @@ struct QuickModeView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .focused($isInputFocused)
             .onSubmit {
+                // Copies the answer, saves it to History, then closes (see `quickCommitToken`).
                 vm.commitQuickEvaluation()
             }
             .onChange(of: vm.quickInput) { _, _ in
                 vm.onQuickInputChanged()
+            }
+            .onChange(of: vm.quickCommitToken) { _, _ in
+                onDismiss()
+            }
+            // ↑ from an empty bar recalls History, like a shell; ↓ walks back toward what you typed.
+            .onKeyPress(keys: [.upArrow, .downArrow], phases: .down) { press in
+                guard press.modifiers.isEmpty else { return .ignored }
+                return vm.recallHistory(older: press.key == .upArrow) ? .handled : .ignored
             }
 
             if hasInput {
@@ -430,7 +469,9 @@ struct QuickModeView: View {
                     .transition(.opacity)
                 } else {
                     HStack(spacing: 8) {
-                        ForEach(contextualPills) { pill in
+                        // ⌘1–⌘3 follow the pills' positions on screen, left to right.
+                        ForEach(Array(contextualPills.enumerated()), id: \.element.id) { position, pill in
+                            let shortcutNumber = position + 1
                             switch pill {
                             case .plotToggle(let isBode):
                                 Button {
@@ -454,8 +495,10 @@ struct QuickModeView: View {
                                     interactive: true,
                                     tint: vm.showInlineMiniPlot ? ScalarBrand.accentWash : nil
                                 )
+                                .keyboardShortcut(KeyEquivalent(Character("\(shortcutNumber)")), modifiers: .command)
+                                .help("\(vm.showInlineMiniPlot ? "Hide Plot" : (isBode ? "Bode Plot" : "Plot")) (⌘\(shortcutNumber))")
 
-                            case .quickAction(let action, let idx):
+                            case .quickAction(let action, _):
                                 Button {
                                     if action.kind == .poleZero {
                                         triggerExpand(plotTab: .poleZero)
@@ -476,7 +519,8 @@ struct QuickModeView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .scalarGlassCapsule(interactive: true)
-                                .keyboardShortcut(KeyEquivalent(Character("\(min(idx + 1, 3))")), modifiers: .command)
+                                .keyboardShortcut(KeyEquivalent(Character("\(shortcutNumber)")), modifiers: .command)
+                                .help("\(action.title) (⌘\(shortcutNumber))")
                             }
                         }
                     }
@@ -517,8 +561,15 @@ struct QuickModeView: View {
 
     private var silentKeyboardShortcuts: some View {
         Group {
-            Button("") { vm.copyPlain() }
-                .keyboardShortcut("c", modifiers: .command)
+            // ⌘C copies the answer, unless text is selected in the bar: then it copies the selection.
+            Button("") {
+                if FieldEditorBridge.hasSelection {
+                    FieldEditorBridge.send(#selector(NSText.copy(_:)))
+                } else {
+                    vm.copyPlain()
+                }
+            }
+            .keyboardShortcut("c", modifiers: .command)
             Button("") { vm.copyLaTeX() }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
             Button("") { vm.copyDecimal() }
@@ -530,5 +581,6 @@ struct QuickModeView: View {
         }
         .opacity(0)
         .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
     }
 }

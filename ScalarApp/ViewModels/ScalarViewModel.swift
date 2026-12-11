@@ -77,6 +77,17 @@ final class ScalarViewModel {
     var inlinePlotPayload: PlotPayload? = nil
     var isLoadingPlot: Bool = false
 
+    /// Bumped each time Enter keeps an answer (copied + saved), so the Quick Bar can close.
+    var quickCommitToken: Int = 0
+
+    // History recall (↑ / ↓ in the Quick Bar)
+    private var historyRecallIndex: Int? = nil
+    private var historyRecallText: String? = nil
+    private var historyRecallDraft: String = ""
+
+    /// Enter was pressed while the answer was still being evaluated; keep it once it arrives.
+    private var pendingQuickCommit: Bool = false
+
     // Debounce / Async Tasks
     private var quickEvalTask: Task<Void, Never>?
     private var plotTask: Task<Void, Never>?
@@ -116,6 +127,12 @@ final class ScalarViewModel {
 
     func onQuickInputChanged() {
         quickEvalTask?.cancel()
+        pendingQuickCommit = false
+        // Typing over a recalled entry ends history browsing.
+        if historyRecallIndex != nil && quickInput != historyRecallText {
+            historyRecallIndex = nil
+            historyRecallText = nil
+        }
 
         let trimmed = quickInput.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
@@ -178,6 +195,7 @@ final class ScalarViewModel {
                 guard !Task.isCancelled else { return }
                 self.quickResult.isLoading = false
                 self.quickResult.errorMessage = error.localizedDescription
+                self.pendingQuickCommit = false
             }
         }
     }
@@ -198,6 +216,7 @@ final class ScalarViewModel {
         if !res.ok {
             display.errorMessage = res.error ?? "Evaluation error"
             quickResult = display
+            pendingQuickCommit = false
             return
         }
 
@@ -246,6 +265,10 @@ final class ScalarViewModel {
         }
 
         quickResult = display
+
+        if pendingQuickCommit {
+            commitQuickEvaluation()
+        }
 
         if showInlineMiniPlot {
             if display.plotHint == "2d" || display.plotHint == "bode" {
@@ -327,9 +350,38 @@ final class ScalarViewModel {
         expr.lowercased().filter { !$0.isWhitespace }
     }
 
+    /// Enter in the Quick Bar: copy the answer, save it to History and close, like Spotlight.
+    /// If the answer for the latest keystroke is still being evaluated, this happens once it arrives,
+    /// so a fast Enter never keeps the previous keystroke's answer.
     func commitQuickEvaluation() {
+        if quickResult.isLoading {
+            pendingQuickCommit = true
+            return
+        }
+        pendingQuickCommit = false
+        guard recordQuickResultToHistory() else { return }
+        copyPlain()
+        quickCommitToken &+= 1
+    }
+
+    /// Called when the Quick Bar closes for any reason (Esc, click away, hotkey), so an answer
+    /// that was read but never "entered" still lands in History.
+    func quickPanelDidHide() {
+        pendingQuickCommit = false
+        historyRecallIndex = nil
+        historyRecallText = nil
+        recordQuickResultToHistory()
+    }
+
+    /// Records the current answer, if it is complete and current. Returns false otherwise.
+    @discardableResult
+    private func recordQuickResultToHistory() -> Bool {
         let trimmed = quickInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !quickResult.exact.isEmpty else { return }
+        guard !trimmed.isEmpty,
+              !quickResult.isLoading,
+              (quickResult.errorMessage ?? "").isEmpty,
+              !quickResult.exact.isEmpty
+        else { return false }
         historyStore.record(
             input: trimmed,
             canonicalExpr: parsedQuery?.canonicalExpr ?? trimmed,
@@ -337,7 +389,42 @@ final class ScalarViewModel {
             latex: quickResult.latex,
             numeric: quickResult.formattedNumeric ?? quickResult.rawDecimal
         )
-        showToast("Saved to History")
+        return true
+    }
+
+    /// Steps through History from the Quick Bar, like a shell: ↑ from an empty bar shows the most
+    /// recent entry, further ↑ goes older, ↓ goes newer and finally back to what was typed.
+    /// Returns false when the key should go to the text field instead.
+    func recallHistory(older: Bool) -> Bool {
+        let entries = historyStore.entries
+        let isBrowsing = historyRecallIndex != nil && quickInput == historyRecallText
+        if !isBrowsing {
+            guard older,
+                  quickInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !entries.isEmpty
+            else { return false }
+            historyRecallDraft = quickInput
+            historyRecallIndex = -1
+        }
+
+        let next = (historyRecallIndex ?? -1) + (older ? 1 : -1)
+        if next >= entries.count {
+            return true // already at the oldest entry
+        }
+        if next < 0 {
+            historyRecallIndex = nil
+            historyRecallText = nil
+            quickInput = historyRecallDraft
+            onQuickInputChanged()
+            return true
+        }
+
+        let text = entries[next].input
+        historyRecallIndex = next
+        historyRecallText = text
+        quickInput = text
+        onQuickInputChanged()
+        return true
     }
 
     func applyQuickAction(_ action: QuickAction) {
@@ -494,6 +581,11 @@ final class WorkbenchViewModel {
     var activeSheetID: UUID?
     var selectedLineID: UUID? = nil
     var requestedFocusLineID: UUID? = nil
+
+    /// The window's undo manager (set by `WorkbenchWindowController`). Deleting a line, closing or
+    /// clearing a sheet, and removing History entries register here, so ⌘Z and Edit ▸ Undo bring
+    /// them back alongside ordinary text undo.
+    @ObservationIgnored weak var undoManager: UndoManager?
 
     // Per-window Pane Visibility & Feedback
     var showInspector: Bool = false
@@ -677,8 +769,16 @@ final class WorkbenchViewModel {
     }
 
     func deleteSheet(id: UUID) {
+        guard let closedIndex = scratchpadStore.sheets.firstIndex(where: { $0.id == id }) else { return }
+        let closedSheet = scratchpadStore.sheets[closedIndex]
+        let wasOnlySheet = scratchpadStore.sheets.count == 1
         let wasActive = activeSheet?.id == id
         scratchpadStore.deleteSheet(id: id)
+        let placeholderID = wasOnlySheet ? scratchpadStore.sheets.first?.id : nil
+        registerUndo("Close Sheet") { vm in
+            vm.restoreClosedSheet(closedSheet, at: closedIndex, placeholderID: placeholderID)
+        }
+        showToast("Closed “\(closedSheet.title)” · ⌘Z to Undo", seconds: 3)
         if wasActive {
             activeSheetID = scratchpadStore.sheets.first?.id
             selectedLineID = nil
@@ -698,12 +798,28 @@ final class WorkbenchViewModel {
         }
     }
 
+    private func restoreClosedSheet(_ sheet: ScratchpadSheet, at index: Int, placeholderID: UUID?) {
+        scratchpadStore.restoreSheet(sheet, at: index, replacingPlaceholder: placeholderID)
+        if activeSheetID == sheet.id {
+            evaluateActiveSheet()
+        } else {
+            selectSheet(id: sheet.id)
+        }
+        registerUndo("Close Sheet") { vm in
+            vm.deleteSheet(id: sheet.id)
+        }
+    }
+
     func renameSheet(id: UUID, title: String) {
         scratchpadStore.renameSheet(id: id, title: title)
     }
 
     func clearActiveSheet() {
         guard let sheet = activeSheet else { return }
+        let previousLines = sheet.lines
+        registerUndo("Clear Sheet") { vm in
+            vm.restoreClearedSheet(sheetID: sheet.id, lines: previousLines)
+        }
         let fresh = ScratchpadLine()
         scratchpadStore.updateLines(sheetID: sheet.id, lines: [fresh])
         selectedLineID = fresh.id
@@ -720,7 +836,18 @@ final class WorkbenchViewModel {
         activePlotPayload = nil
         activePlotError = nil
         resetCustomRanges()
-        showToast("Cleared Sheet")
+        showToast("Cleared Sheet · ⌘Z to Undo", seconds: 3)
+    }
+
+    private func restoreClearedSheet(sheetID: UUID, lines: [ScratchpadLine]) {
+        guard scratchpadStore.sheets.contains(where: { $0.id == sheetID }) else { return }
+        selectSheet(id: sheetID)
+        scratchpadStore.updateLines(sheetID: sheetID, lines: lines)
+        selectedLineID = lines.first?.id
+        evaluateActiveSheet()
+        registerUndo("Clear Sheet") { vm in
+            vm.clearActiveSheet()
+        }
     }
 
     // MARK: - Scratchpad Line CRUD & Keyboard Flow
@@ -772,7 +899,16 @@ final class WorkbenchViewModel {
 
     @discardableResult
     func deleteLine(id: UUID) -> UUID? {
-        guard let sheet = activeSheet else { return nil }
+        guard let sheet = activeSheet,
+              let deletedIndex = sheet.lines.firstIndex(where: { $0.id == id })
+        else { return nil }
+        let deletedLine = sheet.lines[deletedIndex]
+        registerUndo("Delete Line") { vm in
+            vm.restoreDeletedLine(deletedLine, at: deletedIndex, sheetID: sheet.id)
+        }
+        if !deletedLine.input.trimmingCharacters(in: .whitespaces).isEmpty {
+            showToast("Deleted Line · ⌘Z to Undo", seconds: 3)
+        }
 
         pinnedPlotLineIDs.removeAll { $0 == id }
         openScrubberLineIDs.remove(id)
@@ -794,6 +930,58 @@ final class WorkbenchViewModel {
         }
         evaluateActiveSheet()
         return nextFocusID
+    }
+
+    private func restoreDeletedLine(_ line: ScratchpadLine, at index: Int, sheetID: UUID) {
+        guard scratchpadStore.sheets.contains(where: { $0.id == sheetID }) else { return }
+        selectSheet(id: sheetID)
+        guard scratchpadStore.restoreLine(line, at: index, sheetID: sheetID) else { return }
+        selectedLineID = line.id
+        requestedFocusLineID = line.id
+        evaluateActiveSheet()
+        registerUndo("Delete Line") { vm in
+            _ = vm.deleteLine(id: line.id)
+        }
+    }
+
+    // MARK: - History Removal (Undoable)
+
+    func deleteHistoryEntry(id: UUID) {
+        guard let removed = historyStore.delete(id: id) else { return }
+        registerHistoryUndo("Delete History Entry", removed: [removed])
+    }
+
+    func clearUnpinnedHistory() {
+        let removed = historyStore.clearUnpinned()
+        guard !removed.isEmpty else { return }
+        registerHistoryUndo("Clear History", removed: removed)
+        let noun = removed.count == 1 ? "entry" : "entries"
+        showToast("Cleared \(removed.count) \(noun) · ⌘Z to Undo", seconds: 3)
+    }
+
+    private func registerHistoryUndo(_ name: String, removed: [HistoryEntry]) {
+        registerUndo(name) { vm in
+            vm.historyStore.restore(removed)
+            // Redo removes the same entries again.
+            vm.registerUndo(name) { vm in
+                for entry in removed {
+                    _ = vm.historyStore.delete(id: entry.id)
+                }
+                vm.registerHistoryUndo(name, removed: removed)
+            }
+        }
+    }
+
+    /// Registers an undo action on the window's undo manager. Undo runs on the main thread;
+    /// an action registered while undoing becomes the redo, as usual for `UndoManager`.
+    private func registerUndo(_ name: String, _ action: @escaping @MainActor (WorkbenchViewModel) -> Void) {
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { target in
+            MainActor.assumeIsolated {
+                action(target)
+            }
+        }
+        undoManager.setActionName(name)
     }
 
     @discardableResult
@@ -1893,11 +2081,11 @@ final class WorkbenchViewModel {
         showToast("Copied Plot PNG")
     }
 
-    func showToast(_ message: String) {
+    func showToast(_ message: String, seconds: Double = 1.6) {
         toastTask?.cancel()
         toastMessage = message
         toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.6))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             self?.toastMessage = nil
         }

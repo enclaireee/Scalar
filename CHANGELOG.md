@@ -7,7 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Undo in the Workbench**: Deleting a line, closing a sheet, clearing a sheet, deleting a History entry and *Clear Unpinned* can all be undone with ⌘Z or Edit ▸ Undo, and redone with ⇧⌘Z. A short message says what was removed and that ⌘Z brings it back.
+- **History in the Quick Bar**: Press ↑ in an empty Quick Bar to bring back your last calculation; keep pressing to go further back, and ↓ to come forward again.
+
 ### Changed
+
+- **Return in the Quick Bar copies and closes**: Return now copies the answer, saves it to History and closes the Quick Bar, as in Spotlight. If the answer is still being worked out when you press Return, Scalar waits for it, so it never keeps the answer to what you typed a moment earlier.
+- **Answers are kept even when you just read them**: Closing the Quick Bar with Esc, by clicking away or with the shortcut saves the answer on screen to History, so you no longer have to press Return first.
+- **Shortcuts no longer override text editing**:
+  - ⌘C in the Quick Bar copies the text you selected when there is a selection, and the answer otherwise.
+  - ⌘⌫ in the Workbench deletes to the start of the line, as everywhere in macOS. On an empty line it deletes the line.
+  - ⌘↑ and ⌘↓ in the Workbench go to the start and end of the line again. ↑ and ↓ still move between lines.
+- **⌘1–⌘3 match the pills you see**: The Quick Bar shortcuts now follow the pills from left to right, the Plot pill included, and each pill's tooltip shows its shortcut. Before, the numbers could skip a pill or land two actions on ⌘3.
 
 - **Settings, rebuilt**: Settings now works like System Settings.
   - **Sidebar:** On macOS 26 the sidebar is a pane of Liquid Glass floating inside the window, with the window controls on it. Earlier macOS versions get the standard vibrant sidebar. A search field at the top (⌘F) filters the pages and highlights every matching setting. Plain symbols replace the keycap tiles, and the selected page takes the molten wash.

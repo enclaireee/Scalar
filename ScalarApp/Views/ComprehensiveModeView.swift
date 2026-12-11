@@ -663,7 +663,8 @@ struct ComprehensiveModeView: View {
                         vm.moveLine(id: line.id, direction: delta)
                         return .handled
                     }
-                    if press.modifiers.isEmpty || press.modifiers == .command {
+                    // ⌘↑ / ⌘↓ keep their macOS meaning (start / end of the text).
+                    if press.modifiers.isEmpty {
                         if let adjacent = vm.focusAdjacentLine(from: line.id, offset: delta) {
                             focusedLineID = adjacent
                         }
@@ -871,7 +872,7 @@ struct ComprehensiveModeView: View {
                 }
             }
             Divider()
-            Button("Delete Line (⌘⌫)", role: .destructive) {
+            Button("Delete Line", role: .destructive) {
                 _ = vm.deleteLine(id: line.id)
             }
         }
@@ -1075,7 +1076,7 @@ struct ComprehensiveModeView: View {
                 HStack(spacing: ScalarSpace.s) {
                     Text(formatSummary)
                     Text("·")
-                    Text("↩ New line   ⌘⌫ Delete line")
+                    Text("↩ New line   ⌘Z Undo")
                 }
                 .fixedSize()
 
@@ -1678,7 +1679,7 @@ struct ComprehensiveModeView: View {
                     Spacer()
                     Button("Clear Unpinned") {
                         withAnimation(.easeOut(duration: 0.16)) {
-                            vm.historyStore.clearUnpinned()
+                            vm.clearUnpinnedHistory()
                         }
                     }
                     .font(.system(size: 11, weight: .medium))
@@ -1765,7 +1766,7 @@ struct ComprehensiveModeView: View {
             }
             Divider()
             Button("Delete", role: .destructive) {
-                vm.historyStore.delete(id: entry.id)
+                vm.deleteHistoryEntry(id: entry.id)
             }
         }
     }
@@ -1800,7 +1801,14 @@ struct ComprehensiveModeView: View {
             .keyboardShortcut("t", modifiers: .command)
             Button("") { showExportPopover.toggle() }
                 .keyboardShortcut("e", modifiers: .command)
+            // ⌘⌫ keeps its macOS meaning (delete to the start of the line) in any field being
+            // edited: a line with text, the History search, a tab title. On an empty line, or with
+            // no field being edited, it deletes the line. Undo with ⌘Z.
             Button("") {
+                if FieldEditorBridge.activeEditor != nil && (focusedLineID == nil || FieldEditorBridge.hasText) {
+                    FieldEditorBridge.send(#selector(NSResponder.deleteToBeginningOfLine(_:)))
+                    return
+                }
                 if let targetID = focusedLineID ?? vm.selectedLineID {
                     if let nextFocus = vm.deleteLine(id: targetID) {
                         DispatchQueue.main.async {
@@ -1813,5 +1821,6 @@ struct ComprehensiveModeView: View {
         }
         .opacity(0)
         .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
     }
 }
