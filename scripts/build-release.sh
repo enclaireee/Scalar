@@ -130,9 +130,9 @@ for tool in clang clang++ make xcodegen xcodebuild xcrun ditto shasum otool lipo
     require_cmd "$tool"
 done
 
-for dep in gmp mpfr eigen; do
+for dep in gmp eigen; do
     if [[ ! -d "${HOMEBREW_PREFIX}/opt/${dep}" ]]; then
-        fail "Missing Homebrew dependency '${dep}' at ${HOMEBREW_PREFIX}/opt/${dep}. Install with: brew install gmp mpfr eigen xcodegen"
+        fail "Missing Homebrew dependency '${dep}' at ${HOMEBREW_PREFIX}/opt/${dep}. Install with: brew install gmp eigen xcodegen"
     fi
 done
 

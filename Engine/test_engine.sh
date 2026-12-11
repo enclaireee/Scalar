@@ -176,7 +176,7 @@ r, _ = rpc({"id": 35, "op": "plot2d", "expr": "x^2 - 4", "var": "x", "xMin": -5,
 roots = [pt[0] for pt in r.get("roots", [])]
 extrema = r.get("extrema", [])
 check("plot2d points, roots (-2, 2), extremum (0, -4)",
-      r["ok"] and len(r["points"]) == 200 and len(roots) == 2 and abs(roots[0] + 2.0) < 1e-4 and abs(roots[1] - 2.0) < 1e-4 and len(extrema) >= 1 and abs(extrema[0][1] + 4.0) < 1e-4,
+      r["ok"] and len(r["xs"]) == 200 and len(r["ys"]) == 200 and len(roots) == 2 and abs(roots[0] + 2.0) < 1e-4 and abs(roots[1] - 2.0) < 1e-4 and len(extrema) >= 1 and abs(extrema[0][1] + 4.0) < 1e-4,
       {"roots": roots, "extrema": extrema})
 
 # 9. op: bode (RC lowpass: R=4700, C=100n -> fc = 1/(2*pi*4700*1e-7) = 338.6275 Hz)
@@ -215,7 +215,7 @@ r, _ = rpc({"id": 43, "op": "eval", "expr": "diff(f(x), x)", "funcs": sinc_funcs
 check("user func diff(f(x), x)", r["ok"] and "cos(x)" in r["exact"] and "sin(x)" in r["exact"], r)
 
 r, _ = rpc({"id": 44, "op": "plot2d", "expr": "f(x)", "var": "x", "xMin": -5, "xMax": 5, "samples": 100, "funcs": sinc_funcs})
-check("user func plot2d f(x)", r["ok"] and len(r["points"]) >= 90, r)
+check("user func plot2d f(x)", r["ok"] and len(r["xs"]) >= 90 and len(r["xs"]) == len(r["ys"]), r)
 
 tf_funcs = {"H": {"params": ["s"], "body": "1/(1 + s*R*C)"}}
 tf_vars = {"R": "4700", "C": "1e-7"}
@@ -353,6 +353,52 @@ r, _ = rpc({"id": 81, "op": "inspect", "expr": "1/(1 + i*w*0.001)"})
 w_items = {it["label"]: it["exact"] for it in r.get("items", [])}
 check("inspect on w-variable TF includes Stability, Poles, DC Gain",
       r["ok"] and w_items.get("Stability") == "BIBO Stable" and w_items.get("DC Gain") == "1" and "Poles" in w_items, w_items)
+
+# 14. Performance & protocol: caching, adaptive plot sampling, cooperative cancellation
+t0 = time.perf_counter()
+r, _ = rpc({"id": 90, "op": "eval", "expr": "sum(k*x^k, k, 1, 300)"})
+sum_ms = (time.perf_counter() - t0) * 1000.0
+check(f"symbolic sum of 300 terms is fast ({sum_ms:.1f} ms)", r["ok"] and "300*x^300" in r["exact"] and sum_ms < 250.0, sum_ms)
+
+ctx_vars = {"R": "4700", "C": "100n", "tau": "R*C"}
+r1, _ = rpc({"id": 91, "op": "eval", "expr": "1/(2*pi*tau)", "vars": ctx_vars})
+r2, _ = rpc({"id": 92, "op": "eval", "expr": "1/(2*pi*tau)", "vars": dict(reversed(list(ctx_vars.items())))})
+strip = lambda d: {k: v for k, v in d.items() if k not in ("id", "elapsedMs")}
+check("repeated request (keys reordered) returns identical cached result",
+      r1["ok"] and r2["id"] == 92 and strip(r1) == strip(r2) and abs(r1["numericValue"] - 338.627538) < 1e-3, (r1, r2))
+
+r, _ = rpc({"id": 93, "op": "plot2d", "expr": "sqrt(x)", "var": "x", "xMin": -10, "xMax": 10, "samples": 400})
+xs = r.get("xs", [])
+check("plot2d refines toward domain edge (sqrt reaches x~0)",
+      r["ok"] and len(xs) == len(r["ys"]) and xs == sorted(xs) and min(xs) < 0.005, min(xs) if xs else None)
+
+r, _ = rpc({"id": 94, "op": "plot2d", "expr": "sin(10*x)*exp(-x^2/20)", "var": "x", "xMin": -10, "xMax": 10, "samples": 120})
+check("plot2d adds refinement points on sharp bends", r["ok"] and 120 < len(r["xs"]) <= 240, len(r.get("xs", [])))
+
+def send_raw(obj):
+    proc.stdin.write(json.dumps(obj) + "\n")
+    proc.stdin.flush()
+
+t0 = time.perf_counter()
+send_raw({"id": 95, "op": "eval", "expr": "expand((a+b+c+d+x)^14)"})
+time.sleep(0.05)
+send_raw({"id": 95, "op": "cancel"})
+send_raw({"id": 96, "op": "eval", "expr": "6*7"})
+c1 = json.loads(proc.stdout.readline())
+c2 = json.loads(proc.stdout.readline())
+cancel_ms = (time.perf_counter() - t0) * 1000.0
+check(f"cancel interrupts a running request ({cancel_ms:.0f} ms)",
+      c1["id"] == 95 and c1["ok"] is False and c1["error"] == "cancelled" and c2["id"] == 96 and c2["exact"] == "42" and cancel_ms < 1500.0,
+      (c1, c2))
+
+send_raw({"id": 97, "op": "eval", "expr": "expand((a+b+c+d+x)^14)"})
+send_raw({"id": 98, "op": "eval", "expr": "1+1"})
+send_raw({"id": 98, "op": "cancel"})
+time.sleep(0.02)
+send_raw({"id": 97, "op": "cancel"})
+c1 = json.loads(proc.stdout.readline())
+c2 = json.loads(proc.stdout.readline())
+check("cancel of a queued request answers it as cancelled", c1["error"] == "cancelled" and c2["id"] == 98 and c2["error"] == "cancelled", (c1, c2))
 
 # Measure RSS of running process
 rss_kb = int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(proc.pid)], text=True).strip())

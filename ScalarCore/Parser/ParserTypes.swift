@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ParserOptions: Sendable, Equatable {
+public struct ParserOptions: Sendable, Hashable {
     public var enableSIPrefixes: Bool
     public var enableParallelOp: Bool
     public var allowDoubleSlashParallel: Bool

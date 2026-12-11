@@ -9,6 +9,11 @@ public actor EngineClient {
     private var stdinHandle: FileHandle?
     private var stdoutHandle: FileHandle?
     private var lineBuffer = Data()
+    /// Incremented for every spawned worker so late output/termination events from a worker that
+    /// was already replaced are ignored instead of corrupting the new worker's stream.
+    private var workerGeneration: UInt64 = 0
+    private var stdoutReaderTask: Task<Void, Never>?
+    private var stdoutContinuation: AsyncStream<Data>.Continuation?
 
     private var nextRequestId: Int = 1
     private var pending: [Int: CheckedContinuation<Data, Error>] = [:]
@@ -60,13 +65,19 @@ public actor EngineClient {
         cancelInFlight: Bool = true
     ) async throws -> EvalResult {
         if cancelInFlight, let oldId = activeEvalRequestId, pending[oldId] != nil {
-            // Supersede slow in-flight eval by cancelling it and restarting the worker cleanly
+            // Supersede the in-flight eval: resolve its caller now and ask the engine to stop
+            // working on it. The worker (and its warm caches) stays alive; the engine answers the
+            // abandoned id with "cancelled", which is ignored because it is no longer pending.
             failRequest(id: oldId, error: EngineError.cancelled)
-            killWorker(failRemainingWith: EngineError.cancelled)
+            sendCancel(for: oldId)
         }
 
         let reqId = allocateId()
-        activeEvalRequestId = reqId
+        // Only supersedable evals are tracked, so a Quick Mode keystroke never cancels a
+        // Workbench sheet evaluation sharing this worker.
+        if cancelInFlight {
+            activeEvalRequestId = reqId
+        }
         defer {
             if activeEvalRequestId == reqId {
                 activeEvalRequestId = nil
@@ -184,6 +195,13 @@ public actor EngineClient {
         return id
     }
 
+    private func sendCancel(for id: Int) {
+        guard let stdinHandle, process?.isRunning == true,
+              var data = try? encoder.encode(CancelRequest(id: id)) else { return }
+        data.append(0x0A)
+        try? stdinHandle.write(contentsOf: data)
+    }
+
     private func sendRequest<Req: Encodable, Res: Decodable>(
         id: Int,
         payload: Req,
@@ -192,27 +210,38 @@ public actor EngineClient {
         idleTask?.cancel()
         idleTask = nil
 
+        // A caller whose task was already cancelled (e.g. a superseded plot) gets nothing sent.
+        if Task.isCancelled {
+            throw EngineError.cancelled
+        }
+
         try ensureWorkerRunning()
 
         var jsonData = try encoder.encode(payload)
         jsonData.append(0x0A) // newline-delimited JSON
 
         let timeout = self.timeoutSeconds
-        let responseData: Data = try await withCheckedThrowingContinuation { continuation in
-            pending[id] = continuation
+        let responseData: Data = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                pending[id] = continuation
 
-            // Schedule timeout guard
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(timeout))
-                await self?.handleTimeout(for: id, timeoutSeconds: timeout)
-            }
+                // Schedule timeout guard
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(timeout))
+                    await self?.handleTimeout(for: id, timeoutSeconds: timeout)
+                }
 
-            do {
-                try stdinHandle?.write(contentsOf: jsonData)
-            } catch {
-                failRequest(id: id, error: EngineError.processFailed(error.localizedDescription))
-                killWorker(failRemainingWith: EngineError.processFailed("Broken pipe"))
+                do {
+                    try stdinHandle?.write(contentsOf: jsonData)
+                } catch {
+                    failRequest(id: id, error: EngineError.processFailed(error.localizedDescription))
+                    killWorker(failRemainingWith: EngineError.processFailed("Broken pipe"))
+                }
             }
+        } onCancel: {
+            // The awaiting task was cancelled (superseded inspector/plot/sheet pass): stop the
+            // engine's work on this request too instead of letting it finish unseen.
+            Task { await self.cancelPending(id: id) }
         }
 
         if pending.isEmpty {
@@ -224,6 +253,18 @@ public actor EngineClient {
         } catch {
             let rawStr = String(data: responseData, encoding: .utf8) ?? "<binary>"
             throw EngineError.invalidResponse("\(error.localizedDescription) — raw: \(rawStr)")
+        }
+    }
+
+    private func cancelPending(id: Int) {
+        guard pending[id] != nil else { return }
+        failRequest(id: id, error: EngineError.cancelled)
+        sendCancel(for: id)
+        if activeEvalRequestId == id {
+            activeEvalRequestId = nil
+        }
+        if pending.isEmpty {
+            scheduleIdleSleep()
         }
     }
 
@@ -256,26 +297,34 @@ public actor EngineClient {
         proc.standardOutput = outPipe
         proc.standardError = errPipe
 
+        workerGeneration &+= 1
+        let generation = workerGeneration
+
+        // Deliver stdout chunks through one AsyncStream consumed by a single task, so chunks reach
+        // the actor in the order they were read. (One `Task {}` per chunk gives no ordering
+        // guarantee, which could interleave the pieces of a large response.)
+        let (chunks, chunkContinuation) = AsyncStream<Data>.makeStream()
         let outHandle = outPipe.fileHandleForReading
-        outHandle.readabilityHandler = { [weak self] handle in
+        outHandle.readabilityHandler = { handle in
             let chunk = handle.availableData
             if chunk.isEmpty {
                 handle.readabilityHandler = nil
-                Task { await self?.handleEOF() }
+                chunkContinuation.finish()
             } else {
-                Task { await self?.handleStdoutChunk(chunk) }
+                chunkContinuation.yield(chunk)
             }
         }
 
         proc.terminationHandler = { [weak self] terminatedProc in
             let status = terminatedProc.terminationStatus
-            Task { await self?.handleTermination(status: status) }
+            Task { await self?.handleTermination(status: status, generation: generation) }
         }
 
         do {
             try proc.run()
         } catch {
             outHandle.readabilityHandler = nil
+            chunkContinuation.finish()
             throw EngineError.processFailed(error.localizedDescription)
         }
 
@@ -283,9 +332,17 @@ public actor EngineClient {
         self.stdinHandle = inPipe.fileHandleForWriting
         self.stdoutHandle = outHandle
         self.lineBuffer.removeAll(keepingCapacity: true)
+        self.stdoutContinuation = chunkContinuation
+        self.stdoutReaderTask = Task { [weak self] in
+            for await chunk in chunks {
+                await self?.handleStdoutChunk(chunk, generation: generation)
+            }
+            await self?.handleEOF(generation: generation)
+        }
     }
 
-    private func handleStdoutChunk(_ chunk: Data) {
+    private func handleStdoutChunk(_ chunk: Data, generation: UInt64) {
+        guard generation == workerGeneration else { return }
         lineBuffer.append(chunk)
         while let newlineIdx = lineBuffer.firstIndex(of: 0x0A) {
             let lineData = Data(lineBuffer[..<newlineIdx])
@@ -299,10 +356,13 @@ public actor EngineClient {
         struct IdEnvelope: Decodable {
             let id: Int
         }
-        guard let envelope = try? decoder.decode(IdEnvelope.self, from: lineData) else {
+        // The engine always starts a response with {"id":<int>, so the id is read straight from
+        // the bytes; the full JSON is decoded once, later, by the awaiting caller.
+        guard let responseId = Self.leadingResponseId(lineData)
+                ?? (try? decoder.decode(IdEnvelope.self, from: lineData))?.id else {
             return
         }
-        if let cont = pending.removeValue(forKey: envelope.id) {
+        if let cont = pending.removeValue(forKey: responseId) {
             cont.resume(returning: lineData)
         }
         if pending.isEmpty {
@@ -310,17 +370,56 @@ public actor EngineClient {
         }
     }
 
-    private func handleEOF() {
+    /// Parses `{"id":<integer>` at the start of a response line. Returns nil for any other shape
+    /// (whitespace, string ids, ...), in which case the caller falls back to JSON decoding.
+    static func leadingResponseId(_ line: Data) -> Int? {
+        let prefix: [UInt8] = Array(#"{"id":"#.utf8)
+        guard line.count > prefix.count else { return nil }
+        return line.withUnsafeBytes { raw -> Int? in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            for k in 0..<prefix.count where bytes[k] != prefix[k] {
+                return nil
+            }
+            var i = prefix.count
+            var negative = false
+            if bytes[i] == UInt8(ascii: "-") {
+                negative = true
+                i += 1
+            }
+            var value = 0
+            var digits = 0
+            while i < bytes.count, bytes[i] >= UInt8(ascii: "0"), bytes[i] <= UInt8(ascii: "9") {
+                value = value * 10 + Int(bytes[i] - UInt8(ascii: "0"))
+                digits += 1
+                i += 1
+                if digits > 18 { return nil }
+            }
+            guard digits > 0, i < bytes.count,
+                  bytes[i] == UInt8(ascii: ",") || bytes[i] == UInt8(ascii: "}") else {
+                return nil
+            }
+            return negative ? -value : value
+        }
+    }
+
+    private func handleEOF(generation: UInt64) {
+        guard generation == workerGeneration, process != nil else { return }
         killWorker(failRemainingWith: EngineError.processFailed("Engine closed stdout unexpectedly"))
     }
 
-    private func handleTermination(status: Int32) {
+    private func handleTermination(status: Int32, generation: UInt64) {
+        guard generation == workerGeneration else { return }
         if process?.isRunning == false {
             killWorker(failRemainingWith: EngineError.processFailed("Engine exited with status \(status)"))
         }
     }
 
     private func killWorker(failRemainingWith error: Error) {
+        // Retire this worker's event streams first: anything it still emits is ignored.
+        workerGeneration &+= 1
+        stdoutContinuation?.finish()
+        stdoutContinuation = nil
+        stdoutReaderTask = nil
         stdoutHandle?.readabilityHandler = nil
         try? stdinHandle?.close()
         try? stdoutHandle?.close()

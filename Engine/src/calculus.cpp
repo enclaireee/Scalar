@@ -1,4 +1,5 @@
 #include "calculus.hpp"
+#include "numeric.hpp"
 #include "poly.hpp"
 #include "simplify.hpp"
 
@@ -74,6 +75,7 @@ static double gk15Panel(const std::function<double(double)>& f, double a, double
 
 static double adaptiveGK15(const std::function<double(double)>& f, double a, double b,
                            double tol, int depth) {
+    checkCancel();
     double err = 0.0;
     double val = gk15Panel(f, a, b, err);
     if (!std::isfinite(val)) return val;
@@ -382,9 +384,10 @@ ExprPtr definiteIntegral(const ExprPtr& e, const std::string& var,
     if (evalComplex(a, ctx, za) && evalComplex(b, ctx, zb) &&
         std::abs(za.imag()) < 1e-12 && std::abs(zb.imag()) < 1e-12) {
         double lo = za.real(), hi = zb.real();
+        const NumericProgram prog = NumericProgram::compile(e, &var, ctx);
         auto fn = [&](double x) -> double {
             std::complex<double> v;
-            if (!evalComplexWithVar(e, var, {x, 0.0}, ctx, v)) return std::numeric_limits<double>::quiet_NaN();
+            if (!prog.eval({x, 0.0}, v)) return std::numeric_limits<double>::quiet_NaN();
             return v.real();
         };
         double val = adaptiveGK15(fn, lo, hi, 1e-11, 14);
@@ -638,12 +641,8 @@ static ExprPtr solveEquationImpl(const ExprPtr& eqOrExpr, const std::string& var
     }
 
     // 4. Transcendental numeric root-finding via multi-interval scan + Brent's method
-    auto fn = [&](double x) -> double {
-        std::complex<double> v;
-        if (!evalComplexWithVar(expr, var, {x, 0.0}, ctx, v)) return std::numeric_limits<double>::quiet_NaN();
-        if (std::abs(v.imag()) > 1e-6) return std::numeric_limits<double>::quiet_NaN();
-        return v.real();
-    };
+    const NumericProgram prog = NumericProgram::compile(expr, &var, ctx);
+    auto fn = [&](double x) -> double { return prog.evalReal(x, 1e-6); };
 
     std::vector<double> foundRoots;
     auto addRoot = [&](double r) {
@@ -875,12 +874,17 @@ ExprPtr computeSumProd(const ExprPtr& body, const std::string& var,
         long hi = endE->rat.get_num().get_si();
         if (hi < lo) return Expr::makeInt(isProd ? 1 : 0);
         if (hi - lo <= 10000) {
-            ExprPtr acc = Expr::makeInt(isProd ? 1 : 0);
+            // Collect every simplified term, then combine once. Re-simplifying a growing
+            // accumulator after each term made this quadratic in the number of terms.
+            std::vector<ExprPtr> terms;
+            terms.reserve(static_cast<size_t>(hi - lo + 2));
+            terms.push_back(Expr::makeInt(isProd ? 1 : 0));
             for (long k = lo; k <= hi; ++k) {
-                ExprPtr term = simplify(substitute(body, var, Expr::makeInt(k)), ctx);
-                acc = isProd ? simplify(mul(acc, term), ctx) : simplify(add(acc, term), ctx);
+                if (((k - lo) & 63) == 0) checkCancel();
+                terms.push_back(simplify(substitute(body, var, Expr::makeInt(k)), ctx));
             }
-            return acc;
+            return isProd ? simplify(Expr::makeMul(std::move(terms)), ctx)
+                          : simplify(Expr::makeAdd(std::move(terms)), ctx);
         }
     }
     return Expr::makeFunc(isProd ? "prod" : "sum", {body, Expr::makeSym(var), startE, endE});

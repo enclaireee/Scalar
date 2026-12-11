@@ -10,10 +10,39 @@ struct MathFormulaView: View {
     var alignment: HorizontalAlignment = .leading
 
     var body: some View {
-        let ast = LaTeXParser.parse(latex)
+        let ast = LaTeXParseCache.shared.node(for: latex)
         MathNodeView(node: ast, fontSize: fontSize, color: color)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(latex)
+    }
+}
+
+/// Memo for `LaTeXParser.parse`. `MathFormulaView.body` runs on every re-render (each keystroke
+/// re-renders every visible sheet line), but the LaTeX strings themselves rarely change.
+final class LaTeXParseCache: @unchecked Sendable {
+    static let shared = LaTeXParseCache()
+
+    private let lock = NSLock()
+    private var nodes: [String: MathNode] = [:]
+    private let capacity = 1024
+
+    func node(for latex: String) -> MathNode {
+        lock.lock()
+        if let hit = nodes[latex] {
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+
+        let parsed = LaTeXParser.parse(latex)
+
+        lock.lock()
+        if nodes.count >= capacity {
+            nodes.removeAll(keepingCapacity: true)
+        }
+        nodes[latex] = parsed
+        lock.unlock()
+        return parsed
     }
 }
 

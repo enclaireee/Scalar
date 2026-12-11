@@ -60,7 +60,11 @@ final class ScalarViewModel {
     let settings: ScalarSettings
     let scratchpadStore: ScratchpadStore
     let historyStore: HistoryStore
+    /// Interactive evaluation (Quick Mode and sheet lines).
     let engine: EngineClient
+    /// Heavier analysis (inspector, plots, Bode, pole-zero) runs in its own worker process so a
+    /// slow factorization or dense plot never delays the next keystroke's evaluation.
+    let analysisEngine: EngineClient
 
     // Shared Lifecycle & Callbacks
     var focusTrigger: Int = 0
@@ -95,6 +99,10 @@ final class ScalarViewModel {
             timeoutSeconds: resolvedSettings.evalTimeoutSeconds,
             idleSleepMinutes: resolvedSettings.idleSleepMinutes
         )
+        self.analysisEngine = EngineClient(
+            timeoutSeconds: resolvedSettings.evalTimeoutSeconds,
+            idleSleepMinutes: resolvedSettings.idleSleepMinutes
+        )
     }
 
     /// Creates an independent per-window `WorkbenchViewModel` sharing core services and stores
@@ -105,6 +113,7 @@ final class ScalarViewModel {
             scratchpadStore: scratchpadStore,
             historyStore: historyStore,
             engine: engine,
+            analysisEngine: analysisEngine,
             initialSheetID: initialSheetID,
             onEngineRunning: { [weak self] in
                 self?.engineStatusText = "Running"
@@ -378,7 +387,7 @@ final class ScalarViewModel {
                     let variable = freqPreferred.first(where: { detectedVars.contains($0) })
                         ?? detectedVars.first
                         ?? "s"
-                    let res = try await self.engine.bode(expr: expr, variable: variable, vars: [:])
+                    let res = try await self.analysisEngine.bode(expr: expr, variable: variable, vars: [:])
                     guard !Task.isCancelled else { return }
                     self.isLoadingPlot = false
                     if res.ok, let freqs = res.freqs, let mag = res.magDb, let phase = res.phaseDeg {
@@ -394,12 +403,12 @@ final class ScalarViewModel {
                     }
                 } else {
                     let variable = detectedVars.first ?? "x"
-                    let res = try await self.engine.plot2d(expr: expr, variable: variable, vars: [:], angleMode: angleMode)
+                    let res = try await self.analysisEngine.plot2d(expr: expr, variable: variable, vars: [:], angleMode: angleMode)
                     guard !Task.isCancelled else { return }
                     self.isLoadingPlot = false
-                    if res.ok, let pts = res.points {
+                    if res.ok, res.xs != nil {
                         self.inlinePlotPayload = .cartesian(Plot2DData(
-                            points: pts.compactMap { $0.count >= 2 ? ($0[0], $0[1]) : nil },
+                            points: res.pointPairs,
                             roots: (res.roots ?? []).compactMap { $0.count >= 2 ? ($0[0], $0[1]) : nil },
                             extrema: (res.extrema ?? []).compactMap { $0.count >= 2 ? ($0[0], $0[1]) : nil },
                             label: expr
@@ -462,19 +471,25 @@ final class ScalarViewModel {
             timeoutSeconds: settings.evalTimeoutSeconds,
             idleSleepMinutes: settings.idleSleepMinutes
         )
+        await analysisEngine.updateConfiguration(
+            timeoutSeconds: settings.evalTimeoutSeconds,
+            idleSleepMinutes: settings.idleSleepMinutes
+        )
     }
 
     func restartEngine() {
         Task { [weak self] in
             guard let self else { return }
             await self.engine.terminate()
+            await self.analysisEngine.terminate()
             self.engineStatusText = "Restarted (idle)"
         }
     }
 
     func shutdownEngine() {
-        Task { [engine] in
+        Task { [engine, analysisEngine] in
             await engine.terminate()
+            await analysisEngine.terminate()
         }
     }
 }
@@ -488,6 +503,7 @@ final class WorkbenchViewModel {
     let scratchpadStore: ScratchpadStore
     let historyStore: HistoryStore
     private let engine: EngineClient
+    private let analysisEngine: EngineClient
     private let onEngineRunning: (() -> Void)?
 
     // Per-window Sheet & Focus State
@@ -541,11 +557,27 @@ final class WorkbenchViewModel {
     private var toastTask: Task<Void, Never>?
     private var evalGeneration: UInt64 = 0
 
+    /// Results of previous sheet-line evaluations. A keystroke re-runs the whole sheet, but every
+    /// line whose expression, upstream bindings and settings are unchanged gets the same answer, so
+    /// those lines skip the engine round trip entirely.
+    private struct SheetEvalKey: Hashable {
+        let expr: String
+        let vars: [String: String]
+        let funcs: [String: UserFunctionDef]
+        let angleMode: AngleMode
+        let imagUnit: ImagUnit
+        let precision: Int
+        let autoNumericFallback: Bool
+    }
+    @ObservationIgnored private var sheetEvalCache: [SheetEvalKey: EvalResult] = [:]
+    private static let sheetEvalCacheCapacity = 1024
+
     init(
         settings: ScalarSettings,
         scratchpadStore: ScratchpadStore,
         historyStore: HistoryStore,
         engine: EngineClient,
+        analysisEngine: EngineClient? = nil,
         initialSheetID: UUID? = nil,
         onEngineRunning: (() -> Void)? = nil
     ) {
@@ -553,6 +585,7 @@ final class WorkbenchViewModel {
         self.scratchpadStore = scratchpadStore
         self.historyStore = historyStore
         self.engine = engine
+        self.analysisEngine = analysisEngine ?? engine
         self.onEngineRunning = onEngineRunning
         self.activeSheetID = initialSheetID ?? scratchpadStore.activeSheetID ?? scratchpadStore.sheets.first?.id
     }
@@ -1014,18 +1047,39 @@ final class WorkbenchViewModel {
             }
 
             do {
-                let res = try await engine.eval(
+                let cacheKey = SheetEvalKey(
                     expr: evalExpr,
                     vars: varsEnv,
                     funcs: funcsEnv,
                     angleMode: angleMode,
                     imagUnit: imagUnit,
                     precision: max(precision, 10),
-                    autoNumericFallback: autoNumeric,
-                    cancelInFlight: false
+                    autoNumericFallback: autoNumeric
                 )
+                let res: EvalResult
+                if let cached = sheetEvalCache[cacheKey] {
+                    res = cached
+                } else {
+                    res = try await engine.eval(
+                        expr: evalExpr,
+                        vars: varsEnv,
+                        funcs: funcsEnv,
+                        angleMode: angleMode,
+                        imagUnit: imagUnit,
+                        precision: max(precision, 10),
+                        autoNumericFallback: autoNumeric,
+                        cancelInFlight: false
+                    )
+                    guard !Task.isCancelled, gen == evalGeneration else { return }
+                    onEngineRunning?()
+                    if res.error != "cancelled" {
+                        if sheetEvalCache.count >= Self.sheetEvalCacheCapacity {
+                            sheetEvalCache.removeAll(keepingCapacity: true)
+                        }
+                        sheetEvalCache[cacheKey] = res
+                    }
+                }
                 guard !Task.isCancelled, gen == evalGeneration else { return }
-                onEngineRunning?()
 
                 if res.ok {
                     let formattedNumeric: String?
@@ -1354,7 +1408,7 @@ final class WorkbenchViewModel {
         inspectorTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let res = try await self.engine.inspect(
+                let res = try await self.analysisEngine.inspect(
                     expr: expr,
                     vars: vars,
                     funcs: funcs,
@@ -1546,7 +1600,7 @@ final class WorkbenchViewModel {
             do {
                 switch tab {
                 case .cartesian:
-                    let res = try await self.engine.plot2d(
+                    let res = try await self.analysisEngine.plot2d(
                         expr: expr,
                         variable: plotVariable,
                         vars: vars,
@@ -1558,7 +1612,8 @@ final class WorkbenchViewModel {
                     )
                     guard !Task.isCancelled else { return }
 
-                    guard res.ok, let pts = res.points, !pts.isEmpty else {
+                    let pts = res.pointPairs
+                    guard res.ok, !pts.isEmpty else {
                         self.isLoadingPlot = false
                         self.activePlotPayload = nil
                         self.activePlotError = res.error ?? "Unable to sample 2D curve for “\(label)”."
@@ -1570,7 +1625,7 @@ final class WorkbenchViewModel {
                     for (idx, ov) in overlayTargets.enumerated() {
                         guard !Task.isCancelled else { return }
                         let ovVar = ov.plotVar ?? plotVariable
-                        if let ovRes = try? await self.engine.plot2d(
+                        if let ovRes = try? await self.analysisEngine.plot2d(
                             expr: ov.expr,
                             variable: ovVar,
                             vars: ov.vars,
@@ -1579,11 +1634,11 @@ final class WorkbenchViewModel {
                             xMax: xMax,
                             samples: 360,
                             angleMode: angleMode
-                        ), ovRes.ok, let ovPts = ovRes.points, !ovPts.isEmpty {
+                        ), ovRes.ok, ovRes.xs?.isEmpty == false {
                             overlays.append(Plot2DSeries(
                                 id: ov.lineID.uuidString,
                                 label: ov.label,
-                                points: ovPts.compactMap { $0.count >= 2 ? ($0[0], $0[1]) : nil },
+                                points: ovRes.pointPairs,
                                 colorIndex: idx
                             ))
                         }
@@ -1594,7 +1649,7 @@ final class WorkbenchViewModel {
                     self.currentXRange = (xMin, xMax)
                     self.activePlotError = nil
                     self.activePlotPayload = .cartesian(Plot2DData(
-                        points: pts.compactMap { $0.count >= 2 ? ($0[0], $0[1]) : nil },
+                        points: pts,
                         roots: (res.roots ?? []).compactMap { $0.count >= 2 ? ($0[0], $0[1]) : nil },
                         extrema: (res.extrema ?? []).compactMap { $0.count >= 2 ? ($0[0], $0[1]) : nil },
                         label: label,
@@ -1603,7 +1658,7 @@ final class WorkbenchViewModel {
                     ))
 
                 case .bode:
-                    let res = try await self.engine.bode(
+                    let res = try await self.analysisEngine.bode(
                         expr: expr,
                         variable: plotVariable,
                         vars: vars,
@@ -1625,7 +1680,7 @@ final class WorkbenchViewModel {
                     for (idx, ov) in overlayTargets.enumerated() {
                         guard !Task.isCancelled else { return }
                         let ovVar = ov.plotVar ?? plotVariable
-                        if let ovRes = try? await self.engine.bode(
+                        if let ovRes = try? await self.analysisEngine.bode(
                             expr: ov.expr,
                             variable: ovVar,
                             vars: ov.vars,
@@ -1661,7 +1716,7 @@ final class WorkbenchViewModel {
                     ))
 
                 case .poleZero:
-                    let res = try await self.engine.poleZero(
+                    let res = try await self.analysisEngine.poleZero(
                         expr: expr,
                         variable: plotVariable,
                         vars: vars,
@@ -1914,5 +1969,11 @@ final class WorkbenchViewModel {
             timeoutSeconds: settings.evalTimeoutSeconds,
             idleSleepMinutes: settings.idleSleepMinutes
         )
+        if analysisEngine !== engine {
+            await analysisEngine.updateConfiguration(
+                timeoutSeconds: settings.evalTimeoutSeconds,
+                idleSleepMinutes: settings.idleSleepMinutes
+            )
+        }
     }
 }

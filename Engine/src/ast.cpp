@@ -1,4 +1,5 @@
 #include "ast.hpp"
+#include "numeric_ops.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -189,8 +190,61 @@ int exprCompare(const ExprPtr& a, const ExprPtr& b) {
     return 0;
 }
 
+static inline size_t hashMix(size_t h, size_t v) {
+    return h ^ (v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2));
+}
+
+size_t Expr::hash() const {
+    if (hashCache != 0) return hashCache;
+    size_t h = static_cast<size_t>(kind) * 0x100000001b3ULL + 17;
+    switch (kind) {
+        case ExprKind::Rational: {
+            // Value-based (exprCompare compares rationals by value)
+            double d = rat.get_d();
+            if (d == 0.0) d = 0.0; // fold -0.0
+            h = hashMix(h, std::hash<double>{}(d));
+            break;
+        }
+        case ExprKind::Real:
+            // exprCompare treats Reals with neither a<b nor a>b as equal (incl. -0.0 vs 0.0 and NaN),
+            // so all Reals share one bucket and fall back to the full comparison.
+            break;
+        case ExprKind::Symbol:
+            h = hashMix(h, std::hash<std::string>{}(name));
+            break;
+        case ExprKind::Func:
+            h = hashMix(h, std::hash<std::string>{}(name));
+            for (const auto& a : args) h = hashMix(h, a ? a->hash() : 0);
+            break;
+        case ExprKind::Matrix:
+            h = hashMix(h, rows);
+            h = hashMix(h, cols);
+            for (const auto& a : args) h = hashMix(h, a ? a->hash() : 0);
+            break;
+        default:
+            for (const auto& a : args) h = hashMix(h, a ? a->hash() : 0);
+            break;
+    }
+    if (h == 0) h = 1;
+    hashCache = h;
+    return h;
+}
+
 bool exprEqual(const ExprPtr& a, const ExprPtr& b) {
+    if (a == b) return true;
+    if (!a || !b) return false;
+    if (a->kind != b->kind) return false;
+    if (a->hash() != b->hash()) return false;
     return exprCompare(a, b) == 0;
+}
+
+void collectAllSymbols(const ExprPtr& e, std::set<std::string>& out) {
+    if (!e) return;
+    if (e->kind == ExprKind::Symbol) {
+        out.insert(e->name);
+        return;
+    }
+    for (const auto& a : e->args) collectAllSymbols(a, out);
 }
 
 static bool isConstantSymbol(const std::string& s) {
@@ -248,6 +302,34 @@ bool dependsOn(const ExprPtr& e, const std::string& var) {
     return false;
 }
 
+// Rebuilds `e` with its args mapped through `fn`, returning `e` itself (no allocation) when every
+// mapped arg is the same node. Unchanged subtrees are shared rather than copied.
+template <typename Fn>
+static ExprPtr mapArgsShared(const ExprPtr& e, Fn&& fn) {
+    std::vector<ExprPtr> args;
+    bool changed = false;
+    for (size_t i = 0; i < e->args.size(); ++i) {
+        ExprPtr na = fn(e->args[i]);
+        if (!changed && na != e->args[i]) {
+            changed = true;
+            args.reserve(e->args.size());
+            args.insert(args.end(), e->args.begin(), e->args.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+        if (changed) args.push_back(std::move(na));
+    }
+    if (!changed) return e;
+    switch (e->kind) {
+        case ExprKind::Add: return Expr::makeAdd(std::move(args));
+        case ExprKind::Mul: return Expr::makeMul(std::move(args));
+        case ExprKind::Pow: return Expr::makePow(args[0], args[1]);
+        case ExprKind::Func: return Expr::makeFunc(e->name, std::move(args));
+        case ExprKind::Equation: return Expr::makeEq(args[0], args[1]);
+        case ExprKind::Matrix: return Expr::makeMatrix(e->rows, e->cols, std::move(args));
+        case ExprKind::List: return Expr::makeList(std::move(args));
+        default: return e;
+    }
+}
+
 ExprPtr substitute(const ExprPtr& e, const std::string& var, const ExprPtr& replacement) {
     if (!e) return e;
     switch (e->kind) {
@@ -256,44 +338,9 @@ ExprPtr substitute(const ExprPtr& e, const std::string& var, const ExprPtr& repl
             return e;
         case ExprKind::Symbol:
             return (e->name == var) ? replacement : e;
-        case ExprKind::Add: {
-            std::vector<ExprPtr> args;
-            args.reserve(e->args.size());
-            for (const auto& a : e->args) args.push_back(substitute(a, var, replacement));
-            return Expr::makeAdd(std::move(args));
-        }
-        case ExprKind::Mul: {
-            std::vector<ExprPtr> args;
-            args.reserve(e->args.size());
-            for (const auto& a : e->args) args.push_back(substitute(a, var, replacement));
-            return Expr::makeMul(std::move(args));
-        }
-        case ExprKind::Pow:
-            return Expr::makePow(substitute(e->args[0], var, replacement),
-                                 substitute(e->args[1], var, replacement));
-        case ExprKind::Func: {
-            std::vector<ExprPtr> args;
-            args.reserve(e->args.size());
-            for (const auto& a : e->args) args.push_back(substitute(a, var, replacement));
-            return Expr::makeFunc(e->name, std::move(args));
-        }
-        case ExprKind::Equation:
-            return Expr::makeEq(substitute(e->args[0], var, replacement),
-                                substitute(e->args[1], var, replacement));
-        case ExprKind::Matrix: {
-            std::vector<ExprPtr> args;
-            args.reserve(e->args.size());
-            for (const auto& a : e->args) args.push_back(substitute(a, var, replacement));
-            return Expr::makeMatrix(e->rows, e->cols, std::move(args));
-        }
-        case ExprKind::List: {
-            std::vector<ExprPtr> args;
-            args.reserve(e->args.size());
-            for (const auto& a : e->args) args.push_back(substitute(a, var, replacement));
-            return Expr::makeList(std::move(args));
-        }
+        default:
+            return mapArgsShared(e, [&](const ExprPtr& a) { return substitute(a, var, replacement); });
     }
-    return e;
 }
 
 ExprPtr substituteVars(const ExprPtr& e, const std::map<std::string, ExprPtr>& vars) {
@@ -306,65 +353,39 @@ ExprPtr substituteVars(const ExprPtr& e, const std::map<std::string, ExprPtr>& v
             auto it = vars.find(e->name);
             return (it != vars.end()) ? it->second : e;
         }
-        case ExprKind::Add: {
-            std::vector<ExprPtr> args;
-            args.reserve(e->args.size());
-            for (const auto& a : e->args) args.push_back(substituteVars(a, vars));
-            return Expr::makeAdd(std::move(args));
-        }
-        case ExprKind::Mul: {
-            std::vector<ExprPtr> args;
-            args.reserve(e->args.size());
-            for (const auto& a : e->args) args.push_back(substituteVars(a, vars));
-            return Expr::makeMul(std::move(args));
-        }
-        case ExprKind::Pow:
-            return Expr::makePow(substituteVars(e->args[0], vars),
-                                 substituteVars(e->args[1], vars));
         case ExprKind::Func: {
             // Do not substitute bound variable names in calculus/solver functions
-            std::vector<ExprPtr> args;
-            args.reserve(e->args.size());
             bool hasBoundVar = (e->name == "diff" || e->name == "int" || e->name == "integrate" ||
                                 e->name == "solve" || e->name == "limit" || e->name == "taylor" ||
                                 e->name == "series" || e->name == "sum" || e->name == "prod" ||
                                 e->name == "partfrac" || e->name == "laplace" || e->name == "ilaplace");
             if (hasBoundVar && e->args.size() >= 2 && e->args[1]->kind == ExprKind::Symbol) {
-                auto localVars = vars;
-                localVars.erase(e->args[1]->name);
-                if (e->args.size() >= 3 && (e->name == "laplace" || e->name == "ilaplace") &&
-                    e->args[2]->kind == ExprKind::Symbol) {
-                    localVars.erase(e->args[2]->name);
-                }
-                for (size_t i = 0; i < e->args.size(); ++i) {
-                    if (i == 1 || (i == 2 && (e->name == "laplace" || e->name == "ilaplace"))) {
-                        args.push_back(e->args[i]);
-                    } else {
-                        args.push_back(substituteVars(e->args[i], localVars));
+                const bool isLaplace = (e->name == "laplace" || e->name == "ilaplace");
+                std::map<std::string, ExprPtr> localVars;
+                const std::map<std::string, ExprPtr>* inner = &vars;
+                bool shadows = vars.count(e->args[1]->name) > 0 ||
+                               (e->args.size() >= 3 && isLaplace && e->args[2]->kind == ExprKind::Symbol &&
+                                vars.count(e->args[2]->name) > 0);
+                if (shadows) {
+                    localVars = vars;
+                    localVars.erase(e->args[1]->name);
+                    if (e->args.size() >= 3 && isLaplace && e->args[2]->kind == ExprKind::Symbol) {
+                        localVars.erase(e->args[2]->name);
                     }
+                    inner = &localVars;
                 }
-            } else {
-                for (const auto& a : e->args) args.push_back(substituteVars(a, vars));
+                size_t i = 0;
+                return mapArgsShared(e, [&](const ExprPtr& a) {
+                    size_t idx = i++;
+                    if (idx == 1 || (idx == 2 && isLaplace)) return a;
+                    return substituteVars(a, *inner);
+                });
             }
-            return Expr::makeFunc(e->name, std::move(args));
+            return mapArgsShared(e, [&](const ExprPtr& a) { return substituteVars(a, vars); });
         }
-        case ExprKind::Equation:
-            return Expr::makeEq(substituteVars(e->args[0], vars),
-                                substituteVars(e->args[1], vars));
-        case ExprKind::Matrix: {
-            std::vector<ExprPtr> args;
-            args.reserve(e->args.size());
-            for (const auto& a : e->args) args.push_back(substituteVars(a, vars));
-            return Expr::makeMatrix(e->rows, e->cols, std::move(args));
-        }
-        case ExprKind::List: {
-            std::vector<ExprPtr> args;
-            args.reserve(e->args.size());
-            for (const auto& a : e->args) args.push_back(substituteVars(a, vars));
-            return Expr::makeList(std::move(args));
-        }
+        default:
+            return mapArgsShared(e, [&](const ExprPtr& a) { return substituteVars(a, vars); });
     }
-    return e;
 }
 
 static ExprPtr expandUserFuncsImpl(const ExprPtr& e,
@@ -377,46 +398,16 @@ static ExprPtr expandUserFuncsImpl(const ExprPtr& e,
         case ExprKind::Real:
         case ExprKind::Symbol:
             return e;
-        case ExprKind::Add: {
-            std::vector<ExprPtr> args;
-            args.reserve(e->args.size());
-            for (const auto& a : e->args) args.push_back(expandUserFuncsImpl(a, funcs, depth, maxDepth));
-            return Expr::makeAdd(std::move(args));
-        }
-        case ExprKind::Mul: {
-            std::vector<ExprPtr> args;
-            args.reserve(e->args.size());
-            for (const auto& a : e->args) args.push_back(expandUserFuncsImpl(a, funcs, depth, maxDepth));
-            return Expr::makeMul(std::move(args));
-        }
-        case ExprKind::Pow:
-            return Expr::makePow(expandUserFuncsImpl(e->args[0], funcs, depth, maxDepth),
-                                 expandUserFuncsImpl(e->args[1], funcs, depth, maxDepth));
-        case ExprKind::Equation:
-            return Expr::makeEq(expandUserFuncsImpl(e->args[0], funcs, depth, maxDepth),
-                                expandUserFuncsImpl(e->args[1], funcs, depth, maxDepth));
-        case ExprKind::Matrix: {
-            std::vector<ExprPtr> args;
-            args.reserve(e->args.size());
-            for (const auto& a : e->args) args.push_back(expandUserFuncsImpl(a, funcs, depth, maxDepth));
-            return Expr::makeMatrix(e->rows, e->cols, std::move(args));
-        }
-        case ExprKind::List: {
-            std::vector<ExprPtr> args;
-            args.reserve(e->args.size());
-            for (const auto& a : e->args) args.push_back(expandUserFuncsImpl(a, funcs, depth, maxDepth));
-            return Expr::makeList(std::move(args));
-        }
         case ExprKind::Func: {
+            auto it = funcs.find(e->name);
+            if (it == funcs.end()) {
+                return mapArgsShared(e, [&](const ExprPtr& a) { return expandUserFuncsImpl(a, funcs, depth, maxDepth); });
+            }
+
             std::vector<ExprPtr> expandedArgs;
             expandedArgs.reserve(e->args.size());
             for (const auto& a : e->args) {
                 expandedArgs.push_back(expandUserFuncsImpl(a, funcs, depth, maxDepth));
-            }
-
-            auto it = funcs.find(e->name);
-            if (it == funcs.end()) {
-                return Expr::makeFunc(e->name, std::move(expandedArgs));
             }
 
             if (depth >= maxDepth) {
@@ -438,8 +429,9 @@ static ExprPtr expandUserFuncsImpl(const ExprPtr& e,
             ExprPtr bodySub = substituteVars(def.body, paramBindings);
             return expandUserFuncsImpl(bodySub, funcs, depth + 1, maxDepth);
         }
+        default:
+            return mapArgsShared(e, [&](const ExprPtr& a) { return expandUserFuncsImpl(a, funcs, depth, maxDepth); });
     }
-    return e;
 }
 
 ExprPtr expandUserFuncs(const ExprPtr& e, const std::map<std::string, UserFuncDef>& funcs, int maxDepth) {
@@ -499,105 +491,28 @@ static bool evalComplexImpl(const ExprPtr& e, const std::string* varName,
             std::complex<double> b, p;
             if (!evalComplexImpl(e->args[0], varName, varVal, ctx, b)) return false;
             if (!evalComplexImpl(e->args[1], varName, varVal, ctx, p)) return false;
-            // Fast & accurate integer power
-            if (std::abs(p.imag()) < 1e-15 && std::abs(p.real() - std::round(p.real())) < 1e-15 &&
-                std::abs(p.real()) <= 1000) {
-                int n = static_cast<int>(std::round(p.real()));
-                if (n == 0) { out = {1.0, 0.0}; return true; }
-                bool negExp = n < 0;
-                int k = std::abs(n);
-                std::complex<double> res(1.0, 0.0), base = b;
-                while (k > 0) {
-                    if (k & 1) res *= base;
-                    base *= base;
-                    k >>= 1;
-                }
-                out = negExp ? (std::complex<double>(1.0, 0.0) / res) : res;
-                return true;
-            }
-            // Real negative base with fractional power: std::pow handles complex principal branch
-            if (std::abs(b.imag()) < 1e-15 && std::abs(p.imag()) < 1e-15 && b.real() >= 0.0) {
-                out = {std::pow(b.real(), p.real()), 0.0};
-            } else {
-                out = std::pow(b, p);
-            }
+            out = numops::applyPow(b, p);
             return true;
         }
         case ExprKind::Func: {
-            const std::string& f = e->name;
-            auto evalArg = [&](size_t idx, std::complex<double>& v) {
-                if (idx >= e->args.size()) return false;
-                return evalComplexImpl(e->args[idx], varName, varVal, ctx, v);
-            };
             double degToRad = ctx.degMode ? (PI / 180.0) : 1.0;
             double radToDeg = ctx.degMode ? (180.0 / PI) : 1.0;
-
             if (e->args.size() == 1) {
                 std::complex<double> z;
-                if (!evalArg(0, z)) return false;
-                if (f == "sin") { out = std::sin(z * degToRad); return true; }
-                if (f == "cos") { out = std::cos(z * degToRad); return true; }
-                if (f == "tan") { out = std::tan(z * degToRad); return true; }
-                if (f == "sec") { out = 1.0 / std::cos(z * degToRad); return true; }
-                if (f == "csc") { out = 1.0 / std::sin(z * degToRad); return true; }
-                if (f == "cot") { out = std::cos(z * degToRad) / std::sin(z * degToRad); return true; }
-                if (f == "asin") { out = std::asin(z) * radToDeg; return true; }
-                if (f == "acos") { out = std::acos(z) * radToDeg; return true; }
-                if (f == "atan") { out = std::atan(z) * radToDeg; return true; }
-                if (f == "sinh") { out = std::sinh(z); return true; }
-                if (f == "cosh") { out = std::cosh(z); return true; }
-                if (f == "tanh") { out = std::tanh(z); return true; }
-                if (f == "asinh") { out = std::asinh(z); return true; }
-                if (f == "acosh") { out = std::acosh(z); return true; }
-                if (f == "atanh") { out = std::atanh(z); return true; }
-                if (f == "exp") { out = std::exp(z); return true; }
-                if (f == "ln") { out = std::log(z); return true; }
-                if (f == "log" || f == "log10") { out = std::log10(z); return true; }
-                if (f == "log2") { out = std::log(z) / std::log(2.0); return true; }
-                if (f == "sqrt") { out = std::sqrt(z); return true; }
-                if (f == "cbrt") {
-                    if (std::abs(z.imag()) < 1e-15) out = {std::cbrt(z.real()), 0.0};
-                    else out = std::pow(z, 1.0 / 3.0);
-                    return true;
-                }
-                if (f == "abs" || f == "mag") { out = {std::abs(z), 0.0}; return true; }
-                if (f == "arg" || f == "phase") { out = {std::arg(z) * radToDeg, 0.0}; return true; }
-                if (f == "re" || f == "real") { out = {z.real(), 0.0}; return true; }
-                if (f == "im" || f == "imag") { out = {z.imag(), 0.0}; return true; }
-                if (f == "conj") { out = std::conj(z); return true; }
-                if (f == "db" || f == "db20") { out = {20.0 * std::log10(std::abs(z)), 0.0}; return true; }
-                if (f == "db10") { out = {10.0 * std::log10(std::abs(z)), 0.0}; return true; }
-                if (f == "floor") { out = {std::floor(z.real()), 0.0}; return true; }
-                if (f == "ceil") { out = {std::ceil(z.real()), 0.0}; return true; }
-                if (f == "round") { out = {std::round(z.real()), 0.0}; return true; }
-                if (f == "sign" || f == "sgn") {
-                    double r = z.real();
-                    out = {r > 0 ? 1.0 : (r < 0 ? -1.0 : 0.0), 0.0};
-                    return true;
-                }
-                if (f == "deg") { out = {z.real() * 180.0 / PI, 0.0}; return true; }
-                if (f == "rad") { out = {z.real() * PI / 180.0, 0.0}; return true; }
-                if (f == "factorial") {
-                    if (std::abs(z.imag()) < 1e-15 && z.real() >= 0.0) {
-                        out = {std::tgamma(z.real() + 1.0), 0.0};
-                        return true;
-                    }
-                    return false;
-                }
+                if (!evalComplexImpl(e->args[0], varName, varVal, ctx, z)) return false;
+                int id = numops::func1Id(e->name);
+                if (id < 0) return false;
+                return numops::applyFunc1(id, z, degToRad, radToDeg, out);
             } else if (e->args.size() == 2) {
                 std::complex<double> a, b;
-                if (!evalArg(0, a) || !evalArg(1, b)) return false;
-                if (f == "atan2") { out = {std::atan2(a.real(), b.real()) * radToDeg, 0.0}; return true; }
-                if (f == "log") { out = std::log(a) / std::log(b); return true; }
-                if (f == "mod") { out = {std::fmod(a.real(), b.real()), 0.0}; return true; }
-                if (f == "parallel") { out = (a * b) / (a + b); return true; }
-                if (f == "polar" || f == "phasor") {
-                    double ang = b.real() * degToRad;
-                    out = std::polar(a.real(), ang);
-                    return true;
+                if (!evalComplexImpl(e->args[0], varName, varVal, ctx, a) ||
+                    !evalComplexImpl(e->args[1], varName, varVal, ctx, b)) {
+                    return false;
                 }
-                if (f == "min") { out = {std::min(a.real(), b.real()), 0.0}; return true; }
-                if (f == "max") { out = {std::max(a.real(), b.real()), 0.0}; return true; }
+                int id = numops::func2Id(e->name);
+                if (id < 0) return false;
+                numops::applyFunc2(id, a, b, degToRad, radToDeg, out);
+                return true;
             }
             return false;
         }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cancel.hpp"
+
 #include <cmath>
 #include <complex>
 #include <cstdint>
@@ -53,6 +55,11 @@ struct Expr {
     size_t rows = 0;
     size_t cols = 0;
 
+    // Lazily computed structural hash (0 = not yet computed). Nodes are immutable once shared,
+    // so caching is safe; equal expressions (exprCompare == 0) always share the same hash.
+    mutable size_t hashCache = 0;
+    size_t hash() const;
+
     static ExprPtr makeInt(int64_t v);
     static ExprPtr makeMPZ(const mpz_class& v);
     static ExprPtr makeRat(const mpq_class& q);
@@ -86,7 +93,10 @@ inline ExprPtr powExpr(const ExprPtr& a, const ExprPtr& b) { return Expr::makePo
 
 // Structural comparison (canonical ordering) and equality
 int exprCompare(const ExprPtr& a, const ExprPtr& b);
-bool exprEqual(const ExprPtr& a, const ExprPtr& b);
+bool exprEqual(const ExprPtr& a, const ExprPtr& b); // O(1) rejection via structural hash
+
+// Collects every Symbol name in e, including variables bound by diff/int/sum/... (unlike collectFreeVars)
+void collectAllSymbols(const ExprPtr& e, std::set<std::string>& out);
 
 // Free variables (excludes constants pi, e, i, inf)
 void collectFreeVars(const ExprPtr& e, std::set<std::string>& out);

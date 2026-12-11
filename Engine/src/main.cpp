@@ -10,12 +10,21 @@
 
 #include <yyjson.h>
 
+#include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
+#include <deque>
 #include <iostream>
+#include <list>
+#include <mutex>
 #include <set>
 #include <string>
+#include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 using namespace scalar;
@@ -30,16 +39,93 @@ static void addSafeReal(yyjson_mut_doc* doc, yyjson_mut_val* obj, const char* ke
     }
 }
 
-static void addId(yyjson_mut_doc* doc, yyjson_mut_val* obj, yyjson_val* idVal) {
-    if (!idVal) {
-        yyjson_mut_obj_add_int(doc, obj, "id", 0);
-    } else if (yyjson_is_int(idVal)) {
-        yyjson_mut_obj_add_int(doc, obj, "id", yyjson_get_sint(idVal));
-    } else if (yyjson_is_str(idVal)) {
-        yyjson_mut_obj_add_strcpy(doc, obj, "id", yyjson_get_str(idVal));
-    } else {
-        yyjson_mut_obj_add_int(doc, obj, "id", 0);
+// Bounded least-recently-used map (entry count and approximate byte budget).
+template <typename V>
+class LruCache {
+public:
+    LruCache(size_t maxEntries, size_t maxBytes) : maxEntries_(maxEntries), maxBytes_(maxBytes) {}
+
+    V* get(const std::string& key) {
+        auto it = index_.find(key);
+        if (it == index_.end()) return nullptr;
+        entries_.splice(entries_.begin(), entries_, it->second);
+        return &it->second->value;
     }
+
+    void put(const std::string& key, V value, size_t bytes) {
+        if (bytes > maxBytes_ / 4) return; // never let one entry dominate
+        auto it = index_.find(key);
+        if (it != index_.end()) {
+            bytes_ -= it->second->bytes;
+            entries_.erase(it->second);
+            index_.erase(it);
+        }
+        entries_.push_front(Entry{key, std::move(value), bytes});
+        index_[key] = entries_.begin();
+        bytes_ += bytes;
+        while (!entries_.empty() && (entries_.size() > maxEntries_ || bytes_ > maxBytes_)) {
+            bytes_ -= entries_.back().bytes;
+            index_.erase(entries_.back().key);
+            entries_.pop_back();
+        }
+    }
+
+private:
+    struct Entry {
+        std::string key;
+        V value;
+        size_t bytes;
+    };
+    size_t maxEntries_;
+    size_t maxBytes_;
+    size_t bytes_ = 0;
+    std::list<Entry> entries_;
+    std::unordered_map<std::string, typename std::list<Entry>::iterator> index_;
+};
+
+// Per-variable memo for parseContext. Each sheet line sends a slightly different environment, so
+// whole-context caching alone misses whenever an earlier line changes; but most individual binding
+// strings repeat across requests. Parsing depends only on the text, the angle mode and which of
+// the known variable/function names occur in that text (the tokenizer only ever asks whether a
+// name it read is known), so that is the key. The simplified form also depends on the numeric
+// settings, which are part of the key too.
+struct VarMemo {
+    bool parseFailed = false;
+    ExprPtr parsed;
+    ExprPtr simplified; // simplify(parsed) under the keyed settings, filled lazily
+};
+
+static LruCache<VarMemo>& varMemoCache() {
+    static LruCache<VarMemo> cache(4096, 4u << 20);
+    return cache;
+}
+
+static std::string varMemoKey(const std::string& text, const EvalContext& ctx,
+                              const std::set<std::string>& knownVars,
+                              const std::set<std::string>& knownFuncs) {
+    std::string key;
+    key.reserve(text.size() + 64);
+    key += ctx.degMode ? 'D' : 'R';
+    key += ctx.imagUnit;
+    key += std::to_string(ctx.precision);
+    key += ctx.autoNumericFallback ? 'A' : 'a';
+    key += '\x1f';
+    key += text;
+    key += "\x1f" "V";
+    for (const auto& name : knownVars) {
+        if (!name.empty() && text.find(name) != std::string::npos) {
+            key += name;
+            key += ',';
+        }
+    }
+    key += "\x1f" "F";
+    for (const auto& name : knownFuncs) {
+        if (!name.empty() && text.find(name) != std::string::npos) {
+            key += name;
+            key += ',';
+        }
+    }
+    return key;
 }
 
 static EvalContext parseContext(yyjson_val* root,
@@ -121,6 +207,8 @@ static EvalContext parseContext(yyjson_val* root,
             try {
                 def.body = parseExpr(bodyStr, bodyKnownVars, ctx.degMode, knownFuncs);
                 ctx.funcs[fname] = std::move(def);
+            } catch (const CancelledError&) {
+                throw;
             } catch (...) {}
         }
     }
@@ -128,6 +216,7 @@ static EvalContext parseContext(yyjson_val* root,
     // Pass 3: parse variables (raw numbers, rationals, complex & symbolic expressions)
     if (varsObj && yyjson_is_obj(varsObj)) {
         std::map<std::string, ExprPtr> rawVars;
+        std::map<std::string, std::string> memoKeys; // var -> VarMemo key, for memoized simplify
         yyjson_val *k, *v;
         size_t idx, max;
         yyjson_obj_foreach(varsObj, idx, max, k, v) {
@@ -136,9 +225,27 @@ static EvalContext parseContext(yyjson_val* root,
             if (yyjson_is_str(v)) {
                 std::string valStr = yyjson_get_str(v);
                 if (valStr.empty()) continue;
+                std::string key = varMemoKey(valStr, ctx, knownVars, knownFuncs);
+                if (const VarMemo* hit = varMemoCache().get(key)) {
+                    if (!hit->parseFailed) {
+                        rawVars[vname] = hit->parsed;
+                        memoKeys[vname] = key;
+                    }
+                    continue;
+                }
+                VarMemo fresh;
                 try {
-                    rawVars[vname] = parseExpr(valStr, knownVars, ctx.degMode, knownFuncs);
-                } catch (...) {}
+                    fresh.parsed = parseExpr(valStr, knownVars, ctx.degMode, knownFuncs);
+                } catch (const CancelledError&) {
+                    throw;
+                } catch (...) {
+                    fresh.parseFailed = true;
+                }
+                if (!fresh.parseFailed) {
+                    rawVars[vname] = fresh.parsed;
+                    memoKeys[vname] = key;
+                }
+                varMemoCache().put(key, std::move(fresh), key.size() * 4 + 256);
             } else if (yyjson_is_sint(v)) {
                 rawVars[vname] = Expr::makeInt(yyjson_get_sint(v));
             } else if (yyjson_is_uint(v)) {
@@ -153,12 +260,30 @@ static EvalContext parseContext(yyjson_val* root,
             for (auto& [vname, expr] : rawVars) {
                 try {
                     expr = expandUserFuncs(expr, ctx.funcs);
+                } catch (const CancelledError&) {
+                    throw;
                 } catch (...) {}
             }
         }
 
-        // Resolve cross-variable references (cycle-safe, bounded passes)
-        for (int pass = 0; pass < 8; ++pass) {
+        // Resolve cross-variable references (cycle-safe, bounded passes). Skipped entirely when no
+        // value mentions another variable's name, which is the common case for Workbench sheets
+        // (each binding arrives already evaluated), since substitution would then change nothing.
+        bool hasCrossRefs = false;
+        if (rawVars.size() > 1) {
+            for (const auto& [vname, expr] : rawVars) {
+                std::set<std::string> syms;
+                collectAllSymbols(expr, syms);
+                for (const auto& sym : syms) {
+                    if (sym != vname && rawVars.count(sym)) {
+                        hasCrossRefs = true;
+                        break;
+                    }
+                }
+                if (hasCrossRefs) break;
+            }
+        }
+        for (int pass = 0; hasCrossRefs && pass < 8; ++pass) {
             bool changed = false;
             for (auto& [vname, expr] : rawVars) {
                 std::map<std::string, ExprPtr> others;
@@ -184,8 +309,23 @@ static EvalContext parseContext(yyjson_val* root,
         baseCtx.autoNumericFallback = ctx.autoNumericFallback;
 
         for (const auto& [vname, expr] : rawVars) {
+            // Reuse the memoized simplification when expansion/resolution left the parsed value
+            // untouched (same node, thanks to structure sharing).
+            VarMemo* memo = nullptr;
+            auto mk = memoKeys.find(vname);
+            if (mk != memoKeys.end()) {
+                memo = varMemoCache().get(mk->second);
+                if (memo && memo->parsed != expr) memo = nullptr;
+            }
+            if (memo && memo->simplified) {
+                ctx.vars[vname] = memo->simplified;
+                continue;
+            }
             try {
                 ctx.vars[vname] = simplify(expr, baseCtx);
+                if (memo && !cancelFlag().load()) memo->simplified = ctx.vars[vname];
+            } catch (const CancelledError&) {
+                throw;
             } catch (...) {
                 ctx.vars[vname] = expr;
             }
@@ -193,6 +333,107 @@ static EvalContext parseContext(yyjson_val* root,
     }
 
     return ctx;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Caching
+//
+// The client is stateless: every request carries the full variable/function environment, and a
+// Workbench sheet re-sends identical requests for every unchanged line on each keystroke. Two LRU
+// caches keyed by a canonical (key-sorted) serialization of the request avoid redoing that work:
+//   * contextCache: parsed + simplified EvalContext for a given environment and settings
+//   * responseCache: the full response body for a given request (minus its id)
+// Both are exact: the engine is a pure function of the request.
+// ---------------------------------------------------------------------------------------------
+
+// Deterministic JSON text for a value: object keys sorted, so dictionaries that differ only in key
+// order (Swift's JSONEncoder does not sort) produce the same cache key.
+static void appendCanonicalJson(yyjson_val* v, std::string& out) {
+    if (!v) {
+        out += "null";
+        return;
+    }
+    if (yyjson_is_obj(v)) {
+        std::vector<std::pair<std::string, yyjson_val*>> kv;
+        yyjson_val *k, *val;
+        size_t idx, max;
+        yyjson_obj_foreach(v, idx, max, k, val) {
+            kv.emplace_back(std::string(yyjson_get_str(k), yyjson_get_len(k)), val);
+        }
+        std::stable_sort(kv.begin(), kv.end(),
+                         [](const auto& a, const auto& b) { return a.first < b.first; });
+        out += '{';
+        bool first = true;
+        for (const auto& [key, item] : kv) {
+            if (!first) out += ',';
+            first = false;
+            out += '"';
+            for (char c : key) {
+                if (c == '"' || c == '\\') out += '\\';
+                out += c;
+            }
+            out += "\":";
+            appendCanonicalJson(item, out);
+        }
+        out += '}';
+        return;
+    }
+    if (yyjson_is_arr(v)) {
+        out += '[';
+        yyjson_val* item;
+        size_t idx, max;
+        yyjson_arr_foreach(v, idx, max, item) {
+            if (idx > 0) out += ',';
+            appendCanonicalJson(item, out);
+        }
+        out += ']';
+        return;
+    }
+    size_t len = 0;
+    char* text = yyjson_val_write(v, 0, &len);
+    if (text) {
+        out.append(text, len);
+        std::free(text);
+    }
+}
+
+struct CachedContext {
+    EvalContext ctx;
+    std::set<std::string> knownVars;
+    std::set<std::string> knownFuncs;
+};
+
+static LruCache<CachedContext>& contextCache() {
+    static LruCache<CachedContext> cache(64, 4u << 20);
+    return cache;
+}
+
+// Same as parseContext, memoized on exactly the request fields parseContext reads.
+static EvalContext loadContext(yyjson_val* root,
+                               std::set<std::string>& knownVars,
+                               std::set<std::string>& knownFuncs) {
+    std::string key;
+    static const char* fields[] = {"angleMode", "imagUnit", "precision", "autoNumericFallback", "vars", "funcs"};
+    for (const char* f : fields) {
+        key += f;
+        key += '=';
+        appendCanonicalJson(yyjson_obj_get(root, f), key);
+        key += ';';
+    }
+    if (const CachedContext* hit = contextCache().get(key)) {
+        knownVars = hit->knownVars;
+        knownFuncs = hit->knownFuncs;
+        return hit->ctx;
+    }
+    CachedContext fresh;
+    fresh.ctx = parseContext(root, fresh.knownVars, fresh.knownFuncs);
+    knownVars = fresh.knownVars;
+    knownFuncs = fresh.knownFuncs;
+    EvalContext out = fresh.ctx;
+    if (cancelFlag().load()) return out; // possibly incomplete: never cache
+    size_t approxBytes = key.size() + 256 * (fresh.ctx.vars.size() + fresh.ctx.funcs.size() + 1);
+    contextCache().put(key, std::move(fresh), approxBytes);
+    return out;
 }
 
 static std::string getStrField(yyjson_val* root, const char* key, const std::string& def = "") {
@@ -217,14 +458,13 @@ static int getIntField(yyjson_val* root, const char* key, int def) {
     return def;
 }
 
-static void handleEval(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* resp,
-                       const std::chrono::steady_clock::time_point& t0) {
+static void handleEval(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* resp) {
     std::string exprStr = getStrField(req, "expr");
     if (exprStr.empty()) throw std::runtime_error("Empty expression");
 
     std::set<std::string> knownVars;
     std::set<std::string> knownFuncs;
-    EvalContext ctx = parseContext(req, knownVars, knownFuncs);
+    EvalContext ctx = loadContext(req, knownVars, knownFuncs);
 
     ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode, knownFuncs);
     ExprPtr expanded = expandUserFuncs(ast, ctx.funcs);
@@ -273,9 +513,6 @@ static void handleEval(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* res
         plotHint = "2d";
     }
 
-    auto t1 = std::chrono::steady_clock::now();
-    double elapsedMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
-
     yyjson_mut_obj_add_bool(doc, resp, "ok", true);
     yyjson_mut_obj_add_strcpy(doc, resp, "exact", exactStr.c_str());
     yyjson_mut_obj_add_strcpy(doc, resp, "latex", latexStr.c_str());
@@ -321,7 +558,6 @@ static void handleEval(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* res
 
     yyjson_mut_obj_add_strcpy(doc, resp, "kind", kind.c_str());
     yyjson_mut_obj_add_strcpy(doc, resp, "plotHint", plotHint.c_str());
-    addSafeReal(doc, resp, "elapsedMs", elapsedMs);
     yyjson_mut_obj_add_null(doc, resp, "error");
 }
 
@@ -331,7 +567,7 @@ static void handleInspect(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* 
 
     std::set<std::string> knownVars;
     std::set<std::string> knownFuncs;
-    EvalContext ctx = parseContext(req, knownVars, knownFuncs);
+    EvalContext ctx = loadContext(req, knownVars, knownFuncs);
 
     ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode, knownFuncs);
     ExprPtr expanded = expandUserFuncs(ast, ctx.funcs);
@@ -497,7 +733,7 @@ static void handlePlot2D(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* r
 
     std::set<std::string> knownVars;
     std::set<std::string> knownFuncs;
-    EvalContext ctx = parseContext(req, knownVars, knownFuncs);
+    EvalContext ctx = loadContext(req, knownVars, knownFuncs);
     ctx.vars.erase(var); // don't overwrite plot variable
 
     ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode, knownFuncs);
@@ -519,8 +755,17 @@ static void handlePlot2D(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* r
         return arr;
     };
 
+    yyjson_mut_val* xsArr = yyjson_mut_arr(doc);
+    yyjson_mut_val* ysArr = yyjson_mut_arr(doc);
+    for (const auto& pt : p.points) {
+        if (!std::isfinite(pt.first) || !std::isfinite(pt.second)) continue;
+        yyjson_mut_arr_add_real(doc, xsArr, pt.first);
+        yyjson_mut_arr_add_real(doc, ysArr, pt.second);
+    }
+
     yyjson_mut_obj_add_bool(doc, resp, "ok", true);
-    yyjson_mut_obj_add_val(doc, resp, "points", writePairs(p.points));
+    yyjson_mut_obj_add_val(doc, resp, "xs", xsArr);
+    yyjson_mut_obj_add_val(doc, resp, "ys", ysArr);
     yyjson_mut_obj_add_val(doc, resp, "roots", writePairs(p.roots));
     yyjson_mut_obj_add_val(doc, resp, "extrema", writePairs(p.extrema));
     yyjson_mut_obj_add_null(doc, resp, "error");
@@ -536,7 +781,7 @@ static void handleBode(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* res
 
     std::set<std::string> knownVars;
     std::set<std::string> knownFuncs;
-    EvalContext ctx = parseContext(req, knownVars, knownFuncs);
+    EvalContext ctx = loadContext(req, knownVars, knownFuncs);
     ctx.vars.erase(var);
 
     ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode, knownFuncs);
@@ -571,7 +816,7 @@ static void handlePoleZero(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val*
 
     std::set<std::string> knownVars;
     std::set<std::string> knownFuncs;
-    EvalContext ctx = parseContext(req, knownVars, knownFuncs);
+    EvalContext ctx = loadContext(req, knownVars, knownFuncs);
     ctx.vars.erase(var);
 
     ExprPtr ast = parseExpr(exprStr, knownVars, ctx.degMode, knownFuncs);
@@ -597,66 +842,244 @@ static void handlePoleZero(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val*
     yyjson_mut_obj_add_null(doc, resp, "error");
 }
 
+// ---------------------------------------------------------------------------------------------
+// Request loop
+//
+// A reader thread drains stdin so a {"op":"cancel","id":N} line can interrupt request N while the
+// main thread is computing it (cooperative: long-running code calls checkCancel()). Requests are
+// still answered strictly in order, one at a time, on the main thread.
+// ---------------------------------------------------------------------------------------------
+
+struct Inbox {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::deque<std::string> lines;
+    bool eof = false;
+    long long running = LLONG_MIN;     // id being computed now
+    long long lastStarted = LLONG_MIN; // highest id started so far
+    std::unordered_set<long long> cancelledQueued;
+};
+
+static bool parseCancel(const std::string& line, long long& target) {
+    if (line.find("\"cancel\"") == std::string::npos) return false;
+    yyjson_doc* d = yyjson_read(line.data(), line.size(), 0);
+    if (!d) return false;
+    bool isCancel = false;
+    yyjson_val* root = yyjson_doc_get_root(d);
+    yyjson_val* op = yyjson_obj_get(root, "op");
+    yyjson_val* id = yyjson_obj_get(root, "id");
+    if (op && yyjson_is_str(op) && std::string(yyjson_get_str(op)) == "cancel" && id && yyjson_is_int(id)) {
+        target = yyjson_get_sint(id);
+        isCancel = true;
+    }
+    yyjson_doc_free(d);
+    return isCancel;
+}
+
+static void readerLoop(Inbox& in) {
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        if (line.empty()) continue;
+        long long target = 0;
+        if (parseCancel(line, target)) {
+            std::lock_guard<std::mutex> lock(in.mu);
+            if (in.running == target) {
+                cancelFlag().store(true);
+            } else if (target > in.lastStarted) {
+                in.cancelledQueued.insert(target); // still queued: answer it as cancelled when reached
+            }
+            continue;
+        }
+        {
+            std::lock_guard<std::mutex> lock(in.mu);
+            in.lines.push_back(std::move(line));
+        }
+        in.cv.notify_one();
+        line.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(in.mu);
+        in.eof = true;
+    }
+    in.cv.notify_one();
+}
+
+static std::string idJson(yyjson_val* idVal) {
+    if (idVal && yyjson_is_int(idVal)) return std::to_string(yyjson_get_sint(idVal));
+    if (idVal && yyjson_is_str(idVal)) {
+        size_t len = 0;
+        char* text = yyjson_val_write(idVal, 0, &len);
+        std::string out = text ? std::string(text, len) : "0";
+        std::free(text);
+        return out;
+    }
+    return "0";
+}
+
+// Writes {"id":<id>,<body>[,"elapsedMs":x]} as one line. `body` is the response object's members.
+static void writeResponse(const std::string& id, const std::string& body, bool withElapsed, double elapsedMs) {
+    std::string out;
+    out.reserve(body.size() + 48);
+    out += "{\"id\":";
+    out += id;
+    if (!body.empty()) {
+        out += ',';
+        out += body;
+    }
+    if (withElapsed && std::isfinite(elapsedMs)) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), ",\"elapsedMs\":%.6g", elapsedMs);
+        out += buf;
+    }
+    out += "}\n";
+    std::fwrite(out.data(), 1, out.size(), stdout);
+    std::fflush(stdout);
+}
+
+static std::string errorBody(const char* message) {
+    yyjson_mut_doc* doc = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* obj = yyjson_mut_obj(doc);
+    yyjson_mut_doc_set_root(doc, obj);
+    yyjson_mut_obj_add_bool(doc, obj, "ok", false);
+    yyjson_mut_obj_add_strcpy(doc, obj, "error", message);
+    size_t len = 0;
+    char* text = yyjson_mut_write(doc, 0, &len);
+    std::string body = (text && len >= 2) ? std::string(text + 1, len - 2) : "\"ok\":false";
+    std::free(text);
+    yyjson_mut_doc_free(doc);
+    return body;
+}
+
+static LruCache<std::string>& responseCache() {
+    static LruCache<std::string> cache(512, 6u << 20);
+    return cache;
+}
+
+static void processLine(const std::string& line, Inbox& inbox) {
+    auto t0 = std::chrono::steady_clock::now();
+    yyjson_doc* inDoc = yyjson_read(line.data(), line.size(), 0);
+    if (!inDoc) {
+        writeResponse("0", errorBody("Invalid JSON input"), false, 0.0);
+        return;
+    }
+    yyjson_val* root = yyjson_doc_get_root(inDoc);
+    yyjson_val* idVal = yyjson_obj_get(root, "id");
+    const std::string id = idJson(idVal);
+    const bool hasIntId = idVal && yyjson_is_int(idVal);
+    const long long intId = hasIntId ? yyjson_get_sint(idVal) : LLONG_MIN;
+    const std::string op = getStrField(root, "op", "eval");
+    const bool isEval = (op == "eval");
+
+    {
+        std::lock_guard<std::mutex> lock(inbox.mu);
+        if (hasIntId && inbox.cancelledQueued.erase(intId)) {
+            yyjson_doc_free(inDoc);
+            writeResponse(id, errorBody("cancelled"), false, 0.0);
+            return;
+        }
+        inbox.running = intId;
+        if (hasIntId) inbox.lastStarted = std::max(inbox.lastStarted, intId);
+        cancelFlag().store(false);
+    }
+
+    // Cache key: the whole request except its id
+    std::string cacheKey;
+    {
+        yyjson_val *k, *v;
+        size_t idx, max;
+        std::vector<std::pair<std::string, yyjson_val*>> kv;
+        if (yyjson_is_obj(root)) {
+            yyjson_obj_foreach(root, idx, max, k, v) {
+                std::string key(yyjson_get_str(k), yyjson_get_len(k));
+                if (key != "id") kv.emplace_back(std::move(key), v);
+            }
+        }
+        std::stable_sort(kv.begin(), kv.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (const auto& [key, val] : kv) {
+            cacheKey += key;
+            cacheKey += '=';
+            appendCanonicalJson(val, cacheKey);
+            cacheKey += ';';
+        }
+    }
+
+    std::string body;
+    bool cacheable = false;
+    if (const std::string* hit = responseCache().get(cacheKey)) {
+        body = *hit;
+    } else {
+        yyjson_mut_doc* outDoc = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* resp = yyjson_mut_obj(outDoc);
+        yyjson_mut_doc_set_root(outDoc, resp);
+        try {
+            if (op == "eval") {
+                handleEval(root, outDoc, resp);
+            } else if (op == "inspect") {
+                handleInspect(root, outDoc, resp);
+            } else if (op == "plot2d") {
+                handlePlot2D(root, outDoc, resp);
+            } else if (op == "bode") {
+                handleBode(root, outDoc, resp);
+            } else if (op == "polezero") {
+                handlePoleZero(root, outDoc, resp);
+            } else {
+                throw std::runtime_error("Unknown op: " + op);
+            }
+            cacheable = true;
+        } catch (const std::exception& ex) {
+            yyjson_mut_obj_add_bool(outDoc, resp, "ok", false);
+            yyjson_mut_obj_add_strcpy(outDoc, resp, "error", ex.what());
+        } catch (...) {
+            yyjson_mut_obj_add_bool(outDoc, resp, "ok", false);
+            yyjson_mut_obj_add_strcpy(outDoc, resp, "error", "Internal engine error");
+        }
+        size_t len = 0;
+        char* text = yyjson_mut_write(outDoc, 0, &len);
+        if (text && len >= 2) body.assign(text + 1, len - 2);
+        std::free(text);
+        yyjson_mut_doc_free(outDoc);
+    }
+    yyjson_doc_free(inDoc);
+
+    bool wasCancelled;
+    {
+        std::lock_guard<std::mutex> lock(inbox.mu);
+        inbox.running = LLONG_MIN;
+        wasCancelled = cancelFlag().exchange(false);
+    }
+    if (wasCancelled) {
+        // Partial results (e.g. an inspect whose later items were cut short) are never cached
+        // or reported as success.
+        writeResponse(id, errorBody("cancelled"), false, 0.0);
+        return;
+    }
+    if (cacheable) responseCache().put(cacheKey, body, cacheKey.size() + body.size() + 64);
+
+    double elapsedMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    writeResponse(id, body, isEval, elapsedMs);
+}
+
 } // namespace
 
 int main() {
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
 
-    std::string line;
-    while (std::getline(std::cin, line)) {
-        if (line.empty()) continue;
+    Inbox inbox;
+    std::thread reader(readerLoop, std::ref(inbox));
 
-        auto t0 = std::chrono::steady_clock::now();
-        yyjson_doc* inDoc = yyjson_read(line.data(), line.size(), 0);
-        yyjson_mut_doc* outDoc = yyjson_mut_doc_new(nullptr);
-        yyjson_mut_val* resp = yyjson_mut_obj(outDoc);
-        yyjson_mut_doc_set_root(outDoc, resp);
-
-        if (!inDoc) {
-            yyjson_mut_obj_add_int(outDoc, resp, "id", 0);
-            yyjson_mut_obj_add_bool(outDoc, resp, "ok", false);
-            yyjson_mut_obj_add_strcpy(outDoc, resp, "error", "Invalid JSON input");
-        } else {
-            yyjson_val* root = yyjson_doc_get_root(inDoc);
-            yyjson_val* idVal = yyjson_obj_get(root, "id");
-            addId(outDoc, resp, idVal);
-
-            std::string op = getStrField(root, "op", "eval");
-            try {
-                if (op == "eval") {
-                    handleEval(root, outDoc, resp, t0);
-                } else if (op == "inspect") {
-                    handleInspect(root, outDoc, resp);
-                } else if (op == "plot2d") {
-                    handlePlot2D(root, outDoc, resp);
-                } else if (op == "bode") {
-                    handleBode(root, outDoc, resp);
-                } else if (op == "polezero") {
-                    handlePoleZero(root, outDoc, resp);
-                } else {
-                    throw std::runtime_error("Unknown op: " + op);
-                }
-            } catch (const std::exception& ex) {
-                yyjson_mut_obj_add_bool(outDoc, resp, "ok", false);
-                yyjson_mut_obj_add_strcpy(outDoc, resp, "error", ex.what());
-            } catch (...) {
-                yyjson_mut_obj_add_bool(outDoc, resp, "ok", false);
-                yyjson_mut_obj_add_strcpy(outDoc, resp, "error", "Internal engine error");
-            }
-            yyjson_doc_free(inDoc);
+    while (true) {
+        std::string line;
+        {
+            std::unique_lock<std::mutex> lock(inbox.mu);
+            inbox.cv.wait(lock, [&] { return !inbox.lines.empty() || inbox.eof; });
+            if (inbox.lines.empty()) break; // eof and fully drained
+            line = std::move(inbox.lines.front());
+            inbox.lines.pop_front();
         }
-
-        size_t len = 0;
-        char* jsonStr = yyjson_mut_write(outDoc, 0, &len);
-        if (jsonStr) {
-            std::fwrite(jsonStr, 1, len, stdout);
-            std::fputc('\n', stdout);
-            std::fflush(stdout);
-            std::free(jsonStr);
-        }
-        yyjson_mut_doc_free(outDoc);
+        processLine(line, inbox);
     }
 
+    reader.join();
     return 0;
 }

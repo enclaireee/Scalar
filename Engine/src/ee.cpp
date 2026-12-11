@@ -1,10 +1,12 @@
 #include "ee.hpp"
 #include "calculus.hpp"
+#include "numeric.hpp"
 #include "poly.hpp"
 #include "simplify.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <set>
 
@@ -18,25 +20,93 @@ Plot2DResult computePlot2D(const ExprPtr& e, const std::string& var,
     if (samples > 5000) samples = 5000;
     if (xMax <= xMin) throw std::runtime_error("xMax must be greater than xMin");
 
-    auto evalF = [&](double x) -> double {
-        std::complex<double> z;
-        if (!evalComplexWithVar(e, var, {x, 0.0}, ctx, z)) return std::numeric_limits<double>::quiet_NaN();
-        if (std::abs(z.imag()) > 1e-6) return std::numeric_limits<double>::quiet_NaN();
-        return z.real();
-    };
+    // Compile once; every sample below runs the flat program instead of walking the tree.
+    const NumericProgram prog = NumericProgram::compile(e, &var, ctx);
+    auto evalF = [&](double x) -> double { return prog.evalReal(x, 1e-6); };
 
     double dx = (xMax - xMin) / static_cast<double>(samples - 1);
     std::vector<double> xs(samples), ys(samples);
-    res.points.reserve(samples);
 
     for (int i = 0; i < samples; ++i) {
+        if ((i & 63) == 0) checkCancel();
         double x = xMin + i * dx;
-        double y = evalF(x);
         xs[i] = x;
-        ys[i] = y;
-        if (std::isfinite(y) && std::abs(y) < 1e12) {
-            res.points.emplace_back(x, y);
+        ys[i] = evalF(x);
+    }
+
+    // Output curve: the uniform grid plus adaptive refinement points, so sharp bends, narrow peaks
+    // and domain edges (sqrt, ln, ...) render accurately without raising the base sample count.
+    // Roots and extrema below still come from the uniform grid.
+    auto plottable = [](double y) { return std::isfinite(y) && std::abs(y) < 1e12; };
+    double ySpread = 1.0;
+    {
+        std::vector<double> fin;
+        fin.reserve(samples);
+        for (double y : ys) if (plottable(y)) fin.push_back(y);
+        if (fin.size() >= 2) {
+            std::sort(fin.begin(), fin.end());
+            double lo = fin[static_cast<size_t>(0.05 * (fin.size() - 1))];
+            double hi = fin[static_cast<size_t>(0.95 * (fin.size() - 1))];
+            ySpread = hi - lo;
+            if (!(ySpread > 0.0)) ySpread = fin.back() - fin.front();
+            if (!(ySpread > 0.0)) ySpread = std::max(1.0, std::abs(fin.front()));
         }
+    }
+    const double bendTol = ySpread * 2e-3;
+    const int refineBudget = samples; // at most doubles the point count
+    int refineUsed = 0;
+    res.points.reserve(static_cast<size_t>(samples) * 2);
+
+    // Recursively bisect [x0, x1] where the midpoint departs from the chord.
+    std::function<void(double, double, double, double, int)> refineBend =
+        [&](double x0, double y0, double x1, double y1, int depth) {
+            if (depth <= 0 || refineUsed >= refineBudget) return;
+            double xm = 0.5 * (x0 + x1);
+            double ym = evalF(xm);
+            if (!plottable(ym)) return;
+            if (std::abs(ym - 0.5 * (y0 + y1)) <= bendTol) return;
+            ++refineUsed;
+            refineBend(x0, y0, xm, ym, depth - 1);
+            res.points.emplace_back(xm, ym);
+            refineBend(xm, ym, x1, y1, depth - 1);
+        };
+
+    // Walk from a plottable endpoint toward an unplottable one to find where the curve ends.
+    auto refineEdge = [&](double xIn, double xOut) -> std::pair<bool, std::pair<double, double>> {
+        double bestX = xIn, bestY = std::numeric_limits<double>::quiet_NaN();
+        bool found = false;
+        for (int k = 0; k < 10 && refineUsed < refineBudget; ++k) {
+            double xm = 0.5 * (xIn + xOut);
+            double ym = evalF(xm);
+            if (plottable(ym)) {
+                xIn = xm;
+                bestX = xm;
+                bestY = ym;
+                found = true;
+            } else {
+                xOut = xm;
+            }
+        }
+        if (found) ++refineUsed;
+        return {found, {bestX, bestY}};
+    };
+
+    for (int i = 0; i < samples; ++i) {
+        if ((i & 63) == 0) checkCancel();
+        bool here = plottable(ys[i]);
+        if (i > 0) {
+            bool prev = plottable(ys[i - 1]);
+            if (prev && !here) {
+                auto edge = refineEdge(xs[i - 1], xs[i]);
+                if (edge.first) res.points.push_back(edge.second);
+            } else if (!prev && here) {
+                auto edge = refineEdge(xs[i], xs[i - 1]);
+                if (edge.first) res.points.push_back(edge.second);
+            } else if (prev && here) {
+                refineBend(xs[i - 1], ys[i - 1], xs[i], ys[i], 4);
+            }
+        }
+        if (here) res.points.emplace_back(xs[i], ys[i]);
     }
 
     // Find roots via sign changes + Brent refinement
@@ -116,6 +186,7 @@ BodeResult computeBode(const ExprPtr& e, const std::string& var,
     double prevPhase = 0.0;
     bool hasPrev = false;
 
+    const NumericProgram prog = NumericProgram::compile(e, &var, ctx);
     const bool isAngularFreqVar = (var == "w" || var == "omega");
     const bool isHzFreqVar = (var == "f");
 
@@ -132,7 +203,8 @@ BodeResult computeBode(const ExprPtr& e, const std::string& var,
             evalPt = std::complex<double>(0.0, w);
         }
         std::complex<double> H;
-        if (!evalComplexWithVar(e, var, evalPt, ctx, H)) {
+        if ((i & 63) == 0) checkCancel();
+        if (!prog.eval(evalPt, H)) {
             throw std::runtime_error("Cannot evaluate transfer function numerically across frequency sweep");
         }
         double mag = std::abs(H);

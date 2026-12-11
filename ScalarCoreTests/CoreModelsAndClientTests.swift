@@ -208,6 +208,42 @@ struct CoreModelsAndClientTests {
         #expect(recovered.exact == "5000")
     }
 
+    @Test("Response ids are read from the line prefix; other shapes fall back to JSON decoding")
+    func testLeadingResponseId() {
+        #expect(EngineClient.leadingResponseId(Data(#"{"id":42,"ok":true}"#.utf8)) == 42)
+        #expect(EngineClient.leadingResponseId(Data(#"{"id":7}"#.utf8)) == 7)
+        #expect(EngineClient.leadingResponseId(Data(#"{"id":-3,"ok":false}"#.utf8)) == -3)
+        #expect(EngineClient.leadingResponseId(Data(#"{"id": 42, "ok": true}"#.utf8)) == nil)
+        #expect(EngineClient.leadingResponseId(Data(#"{"ok":true,"id":42}"#.utf8)) == nil)
+        #expect(EngineClient.leadingResponseId(Data(#"{"id":"42"}"#.utf8)) == nil)
+        #expect(EngineClient.leadingResponseId(Data(#"{"id":"#.utf8)) == nil)
+        #expect(EngineClient.leadingResponseId(Data(#"{"id":12"#.utf8)) == nil)
+    }
+
+    @Test("Plot2DResult decodes flat xs/ys and legacy [[x, y]] points")
+    func testPlot2DResultDecoding() throws {
+        let decoder = JSONDecoder()
+        let flat = try decoder.decode(Plot2DResult.self, from: Data(#"""
+        {"id":1,"ok":true,"xs":[0,0.5,1],"ys":[1,2,3],"roots":[[0.5,0]],"extrema":[]}
+        """#.utf8))
+        #expect(flat.xs == [0, 0.5, 1])
+        #expect(flat.ys == [1, 2, 3])
+        #expect(flat.points == [[0, 1], [0.5, 2], [1, 3]])
+        #expect(flat.pointPairs.map { $0.y } == [1, 2, 3])
+        #expect(flat.roots == [[0.5, 0]])
+
+        let legacy = try decoder.decode(Plot2DResult.self, from: Data(#"""
+        {"id":2,"ok":true,"points":[[0,1],[2,3]],"roots":[],"extrema":[],"error":null}
+        """#.utf8))
+        #expect(legacy.xs == [0, 2])
+        #expect(legacy.ys == [1, 3])
+
+        let failed = try decoder.decode(Plot2DResult.self, from: Data(#"{"id":3,"ok":false,"error":"bad"}"#.utf8))
+        #expect(failed.points == nil)
+        #expect(failed.pointPairs.isEmpty)
+        #expect(failed.error == "bad")
+    }
+
     // MARK: - User-Defined Functions & Transfer Function Inspection (Real Engine)
 
     @Test("EngineClient supports user-defined functions across eval, inspect, plot2d, bode, and poleZero")

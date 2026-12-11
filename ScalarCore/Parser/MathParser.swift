@@ -3,8 +3,17 @@ import Foundation
 public struct MathParser: Sendable {
     public init() {}
 
+    /// Parses `input`, memoized: parsing is a pure function of (input, options), and the Workbench
+    /// re-parses every sheet line on each keystroke, then again while collecting the environment,
+    /// resolving plot targets and recording history, almost always with unchanged input.
     public static func parse(_ input: String, options: ParserOptions = ParserOptions()) -> ParsedQuery {
-        MathParser().parse(input, options: options)
+        let key = ParseCache.Key(input: input, options: options)
+        if let hit = ParseCache.shared.value(for: key) {
+            return hit
+        }
+        let parsed = MathParser().parse(input, options: options)
+        ParseCache.shared.store(parsed, for: key)
+        return parsed
     }
 
     public func parse(_ rawInput: String, options: ParserOptions = ParserOptions()) -> ParsedQuery {
@@ -1110,5 +1119,35 @@ internal enum UnitConverter {
         let ratio = sDef.toSI / dDef.toSI
         let ratioStr = String(format: "%.12g", ratio)
         return "(\(valCanonical))*\(ratioStr)"
+    }
+}
+
+/// Thread-safe bounded memo for `MathParser.parse`.
+final class ParseCache: @unchecked Sendable {
+    struct Key: Hashable {
+        let input: String
+        let options: ParserOptions
+    }
+
+    static let shared = ParseCache()
+
+    private let lock = NSLock()
+    private var entries: [Key: ParsedQuery] = [:]
+    private let capacity = 2048
+
+    func value(for key: Key) -> ParsedQuery? {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries[key]
+    }
+
+    func store(_ value: ParsedQuery, for key: Key) {
+        lock.lock()
+        defer { lock.unlock() }
+        if entries.count >= capacity {
+            // Cheap bounded eviction; the working set (one sheet's lines) refills immediately.
+            entries.removeAll(keepingCapacity: true)
+        }
+        entries[key] = value
     }
 }

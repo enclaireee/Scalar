@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Protocol Subtypes
 
-public struct UserFunctionDef: Codable, Sendable, Equatable {
+public struct UserFunctionDef: Codable, Sendable, Hashable {
     public let name: String
     public let params: [String]
     public let body: String
@@ -153,10 +153,25 @@ public struct InspectResult: Codable, Sendable, Equatable {
 public struct Plot2DResult: Codable, Sendable, Equatable {
     public let id: Int
     public let ok: Bool
-    public let points: [[Double]]?
+    /// Curve samples as parallel arrays (the engine's wire format: flat arrays decode much faster
+    /// than one small array per point). Sorted by x, finite values only.
+    public let xs: [Double]?
+    public let ys: [Double]?
     public let roots: [[Double]]?
     public let extrema: [[Double]]?
     public let error: String?
+
+    /// Curve samples as `[x, y]` pairs (compatibility view of `xs`/`ys`).
+    public var points: [[Double]]? {
+        guard let xs, let ys else { return nil }
+        return zip(xs, ys).map { [$0, $1] }
+    }
+
+    /// Curve samples as tuples, ready for plotting without intermediate arrays.
+    public var pointPairs: [(x: Double, y: Double)] {
+        guard let xs, let ys else { return [] }
+        return zip(xs, ys).map { (x: $0, y: $1) }
+    }
 
     public init(
         id: Int,
@@ -168,10 +183,41 @@ public struct Plot2DResult: Codable, Sendable, Equatable {
     ) {
         self.id = id
         self.ok = ok
-        self.points = points
+        let pairs = points?.filter { $0.count >= 2 }
+        self.xs = pairs?.map { $0[0] }
+        self.ys = pairs?.map { $0[1] }
         self.roots = roots
         self.extrema = extrema
         self.error = error
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, ok, xs, ys, roots, extrema, error
+    }
+
+    private enum LegacyKeys: String, CodingKey {
+        case points
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        ok = try c.decode(Bool.self, forKey: .ok)
+        roots = try c.decodeIfPresent([[Double]].self, forKey: .roots)
+        extrema = try c.decodeIfPresent([[Double]].self, forKey: .extrema)
+        error = try c.decodeIfPresent(String.self, forKey: .error)
+        if let flatX = try c.decodeIfPresent([Double].self, forKey: .xs),
+           let flatY = try c.decodeIfPresent([Double].self, forKey: .ys) {
+            let n = min(flatX.count, flatY.count)
+            xs = n == flatX.count ? flatX : Array(flatX.prefix(n))
+            ys = n == flatY.count ? flatY : Array(flatY.prefix(n))
+        } else {
+            // Older engines send [[x, y], ...]
+            let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+            let pairs = try legacy.decodeIfPresent([[Double]].self, forKey: .points)?.filter { $0.count >= 2 }
+            xs = pairs?.map { $0[0] }
+            ys = pairs?.map { $0[1] }
+        }
     }
 }
 
@@ -287,6 +333,13 @@ internal struct PoleZeroRequest: Encodable, Sendable {
     let `var`: String
     let vars: [String: String]
     let funcs: [String: UserFunctionDef]
+}
+
+/// Asks the engine to abandon request `id` (running or still queued). The engine answers that
+/// request with `{"ok": false, "error": "cancelled"}`; there is no separate reply to this message.
+internal struct CancelRequest: Encodable, Sendable {
+    let id: Int
+    let op: String = "cancel"
 }
 
 // MARK: - Errors

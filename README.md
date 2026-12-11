@@ -214,7 +214,7 @@ EngineeringCalc/
 - **Homebrew** dependencies:
 
 ```bash
-brew install gmp mpfr eigen xcodegen
+brew install gmp eigen xcodegen
 ```
 
 *(Optional)* For extended CAS integration and simplification via Giac:

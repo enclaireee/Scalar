@@ -27,6 +27,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quick Bar and Workbench** share one RAD | j toggle.
 - **About and Software Update** use the shared sections, buttons and wells. About lists the shortcuts as rows with keycaps.
 
+### Performance
+
+- **Faster engine**:
+  - Numeric evaluation for plots, Bode, numeric integrals and numeric solving compiles each expression once instead of walking the tree for every sample. A 5000-sample plot takes 5.4 ms (was 10.5 ms). Results are bit-identical.
+  - `sum` and `prod` simplify once at the end instead of after every term. `sum(1/k^2, k, 1, 5000)` takes 10 ms (was 307 ms).
+  - `expand` of powers like `(a+b)^16` reuses the expanded base and is about twice as fast.
+- **Caching**: The engine remembers recent answers, parsed variable contexts and simplified bindings. A sheet keystroke that changes one line re-evaluates in about 10 ms (was about 60 ms). The Workbench also skips the engine for sheet lines whose inputs did not change. Parsed queries and rendered LaTeX are memoized.
+- **Cancelling no longer restarts the engine**: A superseded evaluation, plot or inspector request is stopped inside the engine within about a millisecond, so its warm caches survive.
+- **Separate analysis worker**: The Inspector, plots, Bode and pole-zero run in their own engine process, so a slow analysis never delays the next keystroke.
+- **Sharper plots**: The 2D plot adds samples where the curve bends and near domain edges, such as √x close to 0. Plot data now travels as flat `xs` and `ys` arrays.
+
+### Removed
+
+- The build no longer links MPFR, which the engine never used. `brew install gmp eigen xcodegen` is enough.
+
 ## [1.1.2] - 2026-12-11
 
 ### Changed

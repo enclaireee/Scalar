@@ -9,21 +9,19 @@ CXXFLAGS := -std=c++17 -O3 -Wall -Wextra -Wno-unused-parameter $(ARCH_FLAGS)
 
 HOMEBREW_PREFIX ?= /opt/homebrew
 GMP_PREFIX := $(HOMEBREW_PREFIX)/opt/gmp
-MPFR_PREFIX := $(HOMEBREW_PREFIX)/opt/mpfr
 EIGEN_PREFIX := $(HOMEBREW_PREFIX)/opt/eigen
 YYJSON_DIR := third_party/yyjson
 GIAC_PREFIX := $(HOMEBREW_PREFIX)/opt/giac
 
 INCLUDES := -isystem $(GMP_PREFIX)/include \
-            -isystem $(MPFR_PREFIX)/include \
             -isystem $(EIGEN_PREFIX)/include/eigen3 \
             -isystem $(YYJSON_DIR) \
             -Isrc
 
-# Link GMP/MPFR statically so the shipped engine has no Homebrew runtime dependencies.
+# Link GMP statically so the shipped engine has no Homebrew runtime dependencies.
 # yyjson is vendored and compiled from source (Homebrew ships no static archive).
 LDFLAGS :=
-LIBS := $(GMP_PREFIX)/lib/libgmpxx.a $(MPFR_PREFIX)/lib/libmpfr.a $(GMP_PREFIX)/lib/libgmp.a
+LIBS := $(GMP_PREFIX)/lib/libgmpxx.a $(GMP_PREFIX)/lib/libgmp.a
 
 # Optional Giac backend: auto-enable if USE_GIAC=1 or if libgiac is present and USE_GIAC != 0
 ifneq ($(wildcard $(GIAC_PREFIX)/include/giac/giac.h),)
@@ -47,6 +45,7 @@ SRCS := src/ast.cpp \
         src/calculus.cpp \
         src/matrix.cpp \
         src/ee.cpp \
+        src/numeric.cpp \
         src/format.cpp \
         src/main.cpp
 

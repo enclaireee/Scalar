@@ -975,6 +975,7 @@ static ExprPtr simplifyFunc(const std::string& f, std::vector<ExprPtr> args, con
 
 ExprPtr simplify(const ExprPtr& e, const EvalContext& ctx) {
     if (!e) return e;
+    checkCancel();
     switch (e->kind) {
         case ExprKind::Rational:
         case ExprKind::Real:
@@ -1014,6 +1015,21 @@ ExprPtr simplify(const ExprPtr& e, const EvalContext& ctx) {
     return e;
 }
 
+// Distributes two already-expanded operands: (a1 + a2 + ...) * (b1 + b2 + ...).
+static ExprPtr distributeExpanded(const ExprPtr& acc, const ExprPtr& f, const EvalContext& ctx) {
+    std::vector<ExprPtr> aTerms = (acc->kind == ExprKind::Add) ? acc->args : std::vector<ExprPtr>{acc};
+    std::vector<ExprPtr> bTerms = (f->kind == ExprKind::Add) ? f->args : std::vector<ExprPtr>{f};
+    std::vector<ExprPtr> prodTerms;
+    prodTerms.reserve(aTerms.size() * bTerms.size());
+    for (const auto& at : aTerms) {
+        checkCancel();
+        for (const auto& bt : bTerms) {
+            prodTerms.push_back(simplify(mul(at, bt), ctx));
+        }
+    }
+    return simplify(Expr::makeAdd(std::move(prodTerms)), ctx);
+}
+
 ExprPtr expandExpr(const ExprPtr& e, const EvalContext& ctx) {
     if (!e) return e;
     switch (e->kind) {
@@ -1026,17 +1042,7 @@ ExprPtr expandExpr(const ExprPtr& e, const EvalContext& ctx) {
             // Multiply expanded factors pairwise distributing over Add
             ExprPtr acc = Expr::makeInt(1);
             for (const auto& rawF : e->args) {
-                ExprPtr f = expandExpr(rawF, ctx);
-                std::vector<ExprPtr> aTerms = (acc->kind == ExprKind::Add) ? acc->args : std::vector<ExprPtr>{acc};
-                std::vector<ExprPtr> bTerms = (f->kind == ExprKind::Add) ? f->args : std::vector<ExprPtr>{f};
-                std::vector<ExprPtr> prodTerms;
-                prodTerms.reserve(aTerms.size() * bTerms.size());
-                for (const auto& at : aTerms) {
-                    for (const auto& bt : bTerms) {
-                        prodTerms.push_back(simplify(mul(at, bt), ctx));
-                    }
-                }
-                acc = simplify(Expr::makeAdd(std::move(prodTerms)), ctx);
+                acc = distributeExpanded(acc, expandExpr(rawF, ctx), ctx);
             }
             return acc;
         }
@@ -1045,9 +1051,12 @@ ExprPtr expandExpr(const ExprPtr& e, const EvalContext& ctx) {
             ExprPtr exp = simplify(e->args[1], ctx);
             long n;
             if (base->kind == ExprKind::Add && isSmallInt(exp, n) && n >= 2 && n <= 16) {
-                ExprPtr acc = base;
+                // acc stays expanded after every step, so only the new factor is distributed
+                // (previously the whole accumulator was re-expanded on each multiplication).
+                ExprPtr acc = distributeExpanded(Expr::makeInt(1), base, ctx);
+                ExprPtr baseExpanded = acc;
                 for (long k = 1; k < n; ++k) {
-                    acc = expandExpr(mul(acc, base), ctx);
+                    acc = distributeExpanded(acc, baseExpanded, ctx);
                 }
                 return acc;
             }

@@ -31,7 +31,7 @@ jobs:
 
       - name: Install Homebrew dependencies
         run: |
-          brew install gmp mpfr eigen xcodegen
+          brew install gmp eigen xcodegen
 
       - name: Build & test C++17 CAS engine
         run: |
