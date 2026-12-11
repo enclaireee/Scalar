@@ -42,6 +42,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // First launch (or a newer onboarding revision): greet the user with the welcome tour.
         // Pass `-ScalarShowOnboarding YES` as a launch argument to preview it at any time.
+        #if DEBUG
+        if let captureDir = UserDefaults.standard.string(forKey: "ScalarCaptureShots"), !captureDir.isEmpty {
+            Task { @MainActor [weak self] in
+                await self?.runScreenshotShowcase(outputDir: captureDir)
+            }
+            return
+        }
+        #endif
+
         if settings.needsOnboarding || UserDefaults.standard.bool(forKey: "ScalarShowOnboarding") {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(250))
@@ -428,7 +437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Settings, About & Software Update Windows
 
-    func openSettingsWindow() {
+    func openSettingsWindow(initialTab: SettingsView.SettingsTab = .general) {
         if let existing = settingsWindow {
             if existing.isMiniaturized {
                 existing.deminiaturize(nil)
@@ -443,6 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             vm: vm,
             settings: vm.settings,
             updater: updater,
+            initialTab: initialTab,
             onHotKeyChanged: { [weak self] keyCode, mods in
                 self?.updateGlobalHotKey(keyCode: keyCode, modifiers: mods)
             },
@@ -636,6 +646,133 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         panelController?.refreshAppearance()
     }
+
+    #if DEBUG
+    private func captureWindow(_ window: NSWindow, to path: String) {
+        let wid = window.windowNumber
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        proc.arguments = ["-l", "\(wid)", "-o", "-x", path]
+        try? proc.run()
+        proc.waitUntilExit()
+    }
+
+    private func runScreenshotShowcase(outputDir: String) async {
+        let fm = FileManager.default
+        let tmpDir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("scalar-shots-\(UUID().uuidString)", isDirectory: true)
+        try? fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        try? fm.createDirectory(atPath: outputDir, withIntermediateDirectories: true)
+
+        let suiteName = "com.scalar.shots.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        let demoSettings = ScalarSettings(userDefaults: defaults)
+        demoSettings.theme = .dark
+        demoSettings.angleMode = .rad
+        demoSettings.imagUnit = .j
+        demoSettings.numberFormat = .engineering
+        demoSettings.decimalPrecision = 6
+        demoSettings.enableSIPrefixes = true
+        demoSettings.enableParallelOp = true
+        demoSettings.allowDoubleSlashParallel = true
+        demoSettings.autoNumericFallback = true
+        demoSettings.hideOnBlur = false
+
+        let demoScratchpad = ScratchpadStore(storageURL: tmpDir.appendingPathComponent("scratchpads.json"))
+        let rcLine1 = ScratchpadLine(input: "# RC Low-Pass Filter Design")
+        let rcLine2 = ScratchpadLine(input: "R = 4.7k")
+        let rcLine3 = ScratchpadLine(input: "C = 100n")
+        let rcLine4 = ScratchpadLine(input: "fc = 1 / (2*pi*R*C)")
+        let rcLine5 = ScratchpadLine(input: "H(s) = 1 / (1 + s*R*C)")
+        let rcSheet = ScratchpadSheet(title: "RC Filter", lines: [rcLine1, rcLine2, rcLine3, rcLine4, rcLine5])
+        let bodeSheet = ScratchpadSheet(title: "Bode Lab", lines: [ScratchpadLine(input: "1 / (1 + s/1000)")])
+        demoScratchpad.sheets = [rcSheet, bodeSheet]
+        demoScratchpad.activeSheetID = rcSheet.id
+
+        let demoHistory = HistoryStore(storageURL: tmpDir.appendingPathComponent("history.json"))
+        demoHistory.entries = [
+            HistoryEntry(input: "4.7k || 10k", canonicalExpr: "4.7k || 10k", exact: "3.197k", latex: "3.197\\,\\text{k}", numeric: "3.197k"),
+            HistoryEntry(input: "3 + 4j to polar", canonicalExpr: "3 + 4j", exact: "5 ∠ 53.13°", latex: "5 \\angle 53.13^\\circ", numeric: "5 ∠ 53.13°"),
+            HistoryEntry(input: "d/dx ln(x^2 + 1)", canonicalExpr: "diff(ln(x^2+1),x)", exact: "2x / (x^2 + 1)", latex: "\\frac{2x}{x^2+1}", numeric: nil),
+            HistoryEntry(input: "int_0^pi sin(x) dx", canonicalExpr: "integrate(sin(x),x,0,pi)", exact: "2", latex: "2", numeric: "2"),
+            HistoryEntry(input: "2x^2 - 6x + 3 = 0", canonicalExpr: "solve(2*x^2-6*x+3=0,x)", exact: "2.3660, 0.6340", latex: "2.3660, 0.6340", numeric: "2.3660, 0.6340"),
+            HistoryEntry(input: "eigen [[2,1],[1,2]]", canonicalExpr: "eigenvals([[2,1],[1,2]])", exact: "3, 1", latex: "3, 1", numeric: "3, 1"),
+        ]
+
+        let vm = ScalarViewModel(settings: demoSettings, scratchpadStore: demoScratchpad, historyStore: demoHistory)
+        vm.onOpenWorkbench = { [weak self] expr, plotTab in
+            self?.openWorkbenchWindow(fromQuickExpr: expr, openPlotTab: plotTab, forceNewWindow: false)
+        }
+        self._viewModel = vm
+        applyTheme(.dark)
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+
+        // 1. Welcome Tour
+        showOnboarding()
+        try? await Task.sleep(for: .milliseconds(1400))
+        if let win = NSApp.windows.first(where: { $0.isVisible && $0.title == "Welcome to Scalar" }) {
+            captureWindow(win, to: "\(outputDir)/welcome-tour.png")
+            win.close()
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+
+        // 2. Quick Mode Hero
+        let panelCtrl = ensurePanelController()
+        panelCtrl.shouldHideOnBlur = { false }
+        panelCtrl.show()
+        vm.quickInput = "2x^2 - 6x + 3 = 0"
+        vm.onQuickInputChanged()
+        try? await Task.sleep(for: .milliseconds(1600))
+        if let panel = NSApp.windows.first(where: { $0 is NSPanel && $0.isVisible }) {
+            captureWindow(panel, to: "\(outputDir)/hero-quick-mode.png")
+        }
+
+        // 3. Quick Mode Inline Bode Plot
+        vm.quickInput = "1 / (1 + s * 4.7k * 100n)"
+        vm.onQuickInputChanged()
+        try? await Task.sleep(for: .milliseconds(1400))
+        vm.toggleInlinePlot()
+        try? await Task.sleep(for: .milliseconds(1800))
+        if let panel = NSApp.windows.first(where: { $0 is NSPanel && $0.isVisible }) {
+            captureWindow(panel, to: "\(outputDir)/bode-quick-plot.png")
+        }
+        panelCtrl.hide()
+        try? await Task.sleep(for: .milliseconds(300))
+
+        // 4. Comprehensive Workbench
+        openWorkbenchWindow(forceNewWindow: true)
+        if let wbCtrl = workbenchControllers.last {
+            wbCtrl.window?.setContentSize(NSSize(width: 920, height: 610))
+            wbCtrl.window?.center()
+            wbCtrl.viewModel.showHistoryDrawer = true
+            wbCtrl.viewModel.showInspector = true
+            wbCtrl.viewModel.showPlotPane = true
+            wbCtrl.viewModel.selectedPlotTab = .bode
+            wbCtrl.viewModel.evaluateActiveSheet()
+            try? await Task.sleep(for: .milliseconds(1600))
+            wbCtrl.viewModel.selectLineForInspection(rcLine5, openInspector: true)
+            wbCtrl.viewModel.selectedPlotTab = .bode
+            try? await Task.sleep(for: .milliseconds(2200))
+            if let win = wbCtrl.window {
+                captureWindow(win, to: "\(outputDir)/workbench-showcase.png")
+                win.close()
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+
+        // 5. Settings (Math & EE)
+        openSettingsWindow(initialTab: .mathAndEE)
+        try? await Task.sleep(for: .milliseconds(1000))
+        if let win = settingsWindow {
+            captureWindow(win, to: "\(outputDir)/settings-showcase.png")
+            win.close()
+        }
+
+        defaults.removePersistentDomain(forName: suiteName)
+        try? fm.removeItem(at: tmpDir)
+        NSApp.terminate(nil)
+    }
+    #endif
 }
 
 // MARK: - Launch at Login

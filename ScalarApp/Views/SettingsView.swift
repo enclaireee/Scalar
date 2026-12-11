@@ -43,8 +43,30 @@ struct SettingsView: View {
     var onRestartEngine: () -> Void
     var onShowWelcomeTour: (() -> Void)? = nil
 
-    @State private var selectedTab: SettingsTab = .general
+    @State private var selectedTab: SettingsTab
     @State private var hoveredTab: SettingsTab? = nil
+
+    init(
+        vm: ScalarViewModel,
+        settings: ScalarSettings,
+        updater: UpdateManager = .shared,
+        initialTab: SettingsTab = .general,
+        onHotKeyChanged: @escaping (UInt32, UInt32) -> Void,
+        onDockIconChanged: @escaping (Bool) -> Void,
+        onThemeChanged: @escaping (AppTheme) -> Void,
+        onRestartEngine: @escaping () -> Void,
+        onShowWelcomeTour: (() -> Void)? = nil
+    ) {
+        self.vm = vm
+        self.settings = settings
+        self.updater = updater
+        self._selectedTab = State(initialValue: initialTab)
+        self.onHotKeyChanged = onHotKeyChanged
+        self.onDockIconChanged = onDockIconChanged
+        self.onThemeChanged = onThemeChanged
+        self.onRestartEngine = onRestartEngine
+        self.onShowWelcomeTour = onShowWelcomeTour
+    }
     @State private var confirmingReset: Bool = false
     @State private var installError: String? = nil
     @State private var referenceQuery: String = ""
