@@ -24,8 +24,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.scalar.app
         PRODUCT_NAME: Scalar
-        MARKETING_VERSION: "1.1.1"
-        CURRENT_PROJECT_VERSION: "3"
+        MARKETING_VERSION: "1.1.2"
+        CURRENT_PROJECT_VERSION: "4"
         INFOPLIST_FILE: ScalarApp/Info.plist
         CODE_SIGN_ENTITLEMENTS: ScalarApp/Scalar.entitlements
         SWIFT_VERSION: "5.9"
