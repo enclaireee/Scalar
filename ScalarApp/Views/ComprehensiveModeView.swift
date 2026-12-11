@@ -44,14 +44,14 @@ struct ComprehensiveModeView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let toolbarHeight: CGFloat = 52
+    private static let toolbarHeight: CGFloat = ScalarMetrics.toolbarHeight
     private static let trafficLightClearance: CGFloat = 94
     private static let outerMargin: CGFloat = 16
     private static let toolbarIslandHeight: CGFloat = 30
-    private static let sidebarHeaderHeight: CGFloat = 44
+    private static let sidebarHeaderHeight: CGFloat = ScalarMetrics.paneHeaderHeight
     private static let historyWidth: CGFloat = 248
     private static let inspectorWidth: CGFloat = 288
-    private static let statusBarHeight: CGFloat = 30
+    private static let statusBarHeight: CGFloat = ScalarMetrics.statusBarHeight
     private static let minPlotHeight: CGFloat = 160
     private static let maxPlotHeight: CGFloat = 480
 
@@ -256,35 +256,13 @@ struct ComprehensiveModeView: View {
 
                 // Right Liquid Glass cluster: RAD/j + Plotter / Inspector / Export / Settings
                 HStack(spacing: 8) {
-                    HStack(spacing: 0) {
-                        Button {
-                            vm.toggleAngleMode()
-                        } label: {
-                            Text(vm.settings.angleMode.displayName)
-                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(glassInk)
-                                .padding(.horizontal, 10)
-                                .frame(height: Self.toolbarIslandHeight)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Toggle Radians / Degrees")
-
-                        HairlineDivider(axis: .vertical)
-                            .frame(height: 12)
-
-                        Button {
-                            vm.toggleImagUnit()
-                        } label: {
-                            Text(vm.settings.imagUnit.displayName)
-                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(glassInk)
-                                .padding(.horizontal, 10)
-                                .frame(height: Self.toolbarIslandHeight)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Toggle Imaginary Unit (j / i)")
-                    }
-                    .scalarGlassCapsule(interactive: true)
+                    ScalarModeToggle(
+                        angleLabel: vm.settings.angleMode.displayName,
+                        imaginaryLabel: vm.settings.imagUnit.displayName,
+                        height: Self.toolbarIslandHeight,
+                        onToggleAngle: { vm.toggleAngleMode() },
+                        onToggleImaginary: { vm.toggleImagUnit() }
+                    )
 
                     HStack(spacing: 2) {
                         glassToolbarIconButton(
@@ -1080,31 +1058,36 @@ struct ComprehensiveModeView: View {
             return parts.joined(separator: " · ")
         }()
 
-        return HStack(spacing: 12) {
+        let formatSummary = "\(vm.settings.numberFormat.displayName) · \(vm.settings.decimalPrecision) digits"
+
+        return HStack(spacing: ScalarSpace.m) {
             Text(leftSummary)
-                .font(.system(size: 10.5, weight: .regular))
+                .font(ScalarFont.meta)
                 .monospacedDigit()
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ScalarBrand.inkTertiary)
+                .lineLimit(1)
+                .fixedSize()
 
-            Spacer()
+            Spacer(minLength: ScalarSpace.m)
 
-            HStack(spacing: 8) {
-                Text("\(vm.settings.numberFormat.displayName) · \(vm.settings.decimalPrecision) sig figs")
-                    .font(.system(size: 10.5, weight: .regular))
-                    .monospacedDigit()
-                    .foregroundStyle(.tertiary)
+            // The key hints step aside first when the window is narrow; nothing ever wraps.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: ScalarSpace.s) {
+                    Text(formatSummary)
+                    Text("·")
+                    Text("↩ New line   ⌘⌫ Delete line")
+                }
+                .fixedSize()
 
-                Text("·")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.quaternary)
-
-                Text("↩ New Line  ·  ⌘⌫ Delete")
-                    .font(.system(size: 10.5, weight: .regular))
-                    .foregroundStyle(.quaternary)
+                Text(formatSummary)
+                    .fixedSize()
             }
+            .font(ScalarFont.meta)
+            .monospacedDigit()
+            .foregroundStyle(ScalarBrand.inkTertiary)
+            .lineLimit(1)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 2)
+        .padding(.horizontal, ScalarSpace.xl)
         .frame(height: Self.statusBarHeight)
         .background(Color.primary.opacity(colorScheme == .dark ? 0.018 : 0.014))
     }
@@ -1115,100 +1098,101 @@ struct ComprehensiveModeView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center) {
                 Text("Inspector")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(ScalarFont.paneTitle)
+                    .foregroundStyle(ScalarBrand.inkSecondary)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if vm.isLoadingInspector {
                     ProgressView().controlSize(.mini)
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, ScalarSpace.l)
             .frame(height: Self.sidebarHeaderHeight)
 
             HairlineDivider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    // Collapsible Variables & Functions bordered card
+                VStack(alignment: .leading, spacing: ScalarSpace.xl) {
                     if !vm.activeBindings.isEmpty {
                         variablesAndFunctionsCard
                     }
 
-                    // Alternate forms, derivatives, poles/zeros, stability, etc.
+                    // Alternate forms, derivatives, poles and zeros, stability: one grouped card.
                     if vm.inspectorItems.isEmpty && !vm.isLoadingInspector {
-                        VStack(spacing: 8) {
-                            Image(systemName: "doc.text.magnifyingglass")
-                                .font(.system(size: 18, weight: .light))
-                                .foregroundStyle(.tertiary)
-                            Text("Select a line to inspect alternate forms, derivatives, roots, and transfer functions.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.tertiary)
-                                .multilineTextAlignment(.center)
-                        }
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 32)
-                        .frame(maxWidth: .infinity)
-                    } else {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(vm.inspectorItems) { item in
-                                inspectorCard(item)
+                        ScalarEmptyState(
+                            systemName: "sparkle.magnifyingglass",
+                            title: "Nothing Selected",
+                            message: "Select a line to see its other forms, derivatives and roots, or the poles, zeros and stability of a transfer function."
+                        )
+                    } else if !vm.inspectorItems.isEmpty {
+                        VStack(alignment: .leading, spacing: ScalarSpace.s) {
+                            inspectorSectionTitle("Selected Line")
+
+                            VStack(alignment: .leading, spacing: 0) {
+                                ForEach(Array(vm.inspectorItems.enumerated()), id: \.element.id) { index, item in
+                                    if index > 0 { ScalarRowDivider() }
+                                    inspectorCard(item)
+                                }
                             }
+                            .scalarRaised(cornerRadius: ScalarRadius.card, elevation: .flush, clips: true)
                         }
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 20)
+                .padding(.horizontal, ScalarSpace.m)
+                .padding(.top, ScalarSpace.m)
+                .padding(.bottom, ScalarSpace.xl)
             }
         }
         .background(sidebarSurface)
     }
 
+    private func inspectorSectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(ScalarBrand.ink)
+            .padding(.leading, ScalarSpace.xs)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     private var variablesAndFunctionsCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: ScalarSpace.s) {
             Button {
                 withAnimation(springAnim) {
                     isBindingsExpanded.toggle()
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: isBindingsExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                        .frame(width: 12)
-                    Text("Variables & Functions")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
+                    inspectorSectionTitle("Variables & Functions")
                     Text("\(vm.activeBindings.count)")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(ScalarFont.meta)
                         .monospacedDigit()
-                        .foregroundStyle(.tertiary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(Color.primary.opacity(0.06)))
+                        .foregroundStyle(ScalarBrand.inkTertiary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(ScalarBrand.inkTertiary)
+                        .rotationEffect(.degrees(isBindingsExpanded ? 90 : 0))
+                        .padding(.trailing, ScalarSpace.xs)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Variables and functions, \(vm.activeBindings.count)")
+            .accessibilityValue(isBindingsExpanded ? "Expanded" : "Collapsed")
 
             if isBindingsExpanded {
-                HairlineDivider(inset: 10)
                 VStack(spacing: 0) {
                     ForEach(Array(vm.activeBindings.enumerated()), id: \.element.id) { idx, binding in
-                        bindingRow(binding)
-                        if idx < vm.activeBindings.count - 1 {
-                            HairlineDivider(inset: 10)
+                        if idx > 0 {
+                            ScalarRowDivider()
                         }
+                        bindingRow(binding)
                     }
                 }
-                .padding(.vertical, 4)
+                .scalarRaised(cornerRadius: ScalarRadius.card, elevation: .flush, clips: true)
                 .transition(.opacity)
             }
         }
-        .scalarRaised(cornerRadius: 10, elevation: .low)
     }
 
     private func bindingRow(_ binding: SheetBindingItem) -> some View {
@@ -1226,14 +1210,14 @@ struct ComprehensiveModeView: View {
 
             Text(binding.name)
                 .font(.system(size: 12, weight: .medium, design: .monospaced))
-                .foregroundStyle(.primary.opacity(0.92))
+                .foregroundStyle(ScalarBrand.ink)
                 .lineLimit(1)
 
-            Spacer(minLength: 4)
+            Spacer(minLength: ScalarSpace.xs)
 
             Text(binding.displayValue)
                 .font(.system(size: 11.5, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ScalarBrand.inkSecondary)
                 .lineLimit(1)
 
             if isHovered {
@@ -1247,13 +1231,9 @@ struct ComprehensiveModeView: View {
                 }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(isHovered ? Color.primary.opacity(0.055) : Color.clear)
-                .padding(.horizontal, 4)
-        )
+        .padding(.horizontal, ScalarSpace.m)
+        .frame(minHeight: 34)
+        .background(Color.primary.opacity(isHovered ? 0.04 : 0))
         .contentShape(Rectangle())
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.11)) {
@@ -1270,11 +1250,11 @@ struct ComprehensiveModeView: View {
         let isHovered = hoveredInspectorID == item.id
         let isStability = item.label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "stability"
 
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 4) {
+        return VStack(alignment: .leading, spacing: ScalarSpace.xs) {
+            HStack(alignment: .center, spacing: ScalarSpace.xs) {
                 Text(item.label)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(ScalarBrand.inkSecondary)
                 Spacer()
 
                 HStack(spacing: 2) {
@@ -1317,13 +1297,11 @@ struct ComprehensiveModeView: View {
                 }
             }
         }
-        .padding(12)
+        .padding(.horizontal, ScalarSpace.m)
+        .padding(.top, ScalarSpace.s)
+        .padding(.bottom, ScalarSpace.m)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(isHovered ? (colorScheme == .dark ? 0.035 : 0.025) : 0))
-        )
-        .scalarRaised(cornerRadius: 10, elevation: .low)
+        .background(Color.primary.opacity(isHovered ? 0.03 : 0))
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.11)) {
                 hoveredInspectorID = hovering ? item.id : (hoveredInspectorID == item.id ? nil : hoveredInspectorID)
@@ -1416,16 +1394,15 @@ struct ComprehensiveModeView: View {
     private var plotterPane: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 10) {
-                ScalarGlassContainer(spacing: 4) {
-                    HStack(spacing: 2) {
-                        plotModePill("2D", tab: .cartesian)
-                        plotModePill("Bode", tab: .bode)
-                        plotModePill("Pole-Zero", tab: .poleZero)
-                    }
-                    .padding(.horizontal, 3)
-                    .frame(height: Self.toolbarIslandHeight)
-                    .scalarGlassCapsule(interactive: true)
-                }
+                ScalarSegmentedControl(
+                    selection: Binding<ScalarViewModel.PlotTab>(
+                        get: { vm.selectedPlotTab },
+                        set: { vm.selectPlotTab($0) }
+                    ),
+                    options: [(.cartesian, "2D"), (.bode, "Bode"), (.poleZero, "Pole-Zero")],
+                    style: .glass,
+                    height: 24
+                )
 
                 if !vm.activePlotLabel.isEmpty {
                     let showVarBadge: Bool = {
@@ -1495,8 +1472,8 @@ struct ComprehensiveModeView: View {
                                 .font(.system(size: 11, weight: .medium))
                         }
                         .foregroundStyle(vm.hasCustomPlotRange ? ScalarBrand.accentText : glassSecondaryInk)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
+                        .padding(.horizontal, ScalarSpace.m)
+                        .frame(height: 28)
                     }
                     .buttonStyle(.plain)
                     .scalarGlassCapsule(
@@ -1510,8 +1487,8 @@ struct ComprehensiveModeView: View {
                 }
             }
             .padding(.horizontal, Self.outerMargin)
-            .padding(.top, 4)
-            .padding(.bottom, 10)
+            .padding(.top, ScalarSpace.xs)
+            .padding(.bottom, ScalarSpace.m)
 
             if let payload = vm.activePlotPayload {
                 PlotCanvasView(
@@ -1526,33 +1503,30 @@ struct ComprehensiveModeView: View {
                     }
                 )
                 .padding(.horizontal, Self.outerMargin)
-                .padding(.bottom, 12)
+                .padding(.bottom, ScalarSpace.m)
             } else if let err = vm.activePlotError, !err.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "chart.xyaxis.line")
-                        .font(.system(size: 18, weight: .light))
-                        .foregroundStyle(.tertiary)
-                    Text(err)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 420)
+                VStack(spacing: ScalarSpace.m) {
+                    ScalarEmptyState(
+                        systemName: "chart.xyaxis.line",
+                        title: "Can't Plot This",
+                        message: err
+                    )
+                    .padding(.vertical, -ScalarSpace.l)
                     if vm.hasCustomPlotRange {
-                        Button("Auto Reset Range") {
+                        Button("Reset Range") {
                             vm.resetPlotRange()
                         }
-                        .font(.system(size: 11.5, weight: .medium))
-                        .buttonStyle(.plain)
-                        .foregroundStyle(ScalarBrand.accentText)
+                        .buttonStyle(ScalarButtonStyle())
                     }
                 }
-                .padding(.horizontal, 24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Text("Select an expression with a variable (such as x, t, or s) to plot.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ScalarEmptyState(
+                    systemName: "chart.xyaxis.line",
+                    title: "Nothing to Plot",
+                    message: "Select a line with a variable such as x, t or s."
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -1580,45 +1554,46 @@ struct ComprehensiveModeView: View {
 
     private var plotRangePopover: some View {
         let isBode = vm.selectedPlotTab == .bode
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(isBode ? "Frequency Range (Hz)" : "Domain Range (\(vm.activePlotVar.isEmpty ? "x" : vm.activePlotVar))")
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.secondary)
+        return VStack(alignment: .leading, spacing: ScalarSpace.m) {
+            Text(isBode ? "Frequency Range (Hz)" : "Range of \(vm.activePlotVar.isEmpty ? "x" : vm.activePlotVar)")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(ScalarBrand.ink)
 
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(isBode ? "fMin" : "Min")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.tertiary)
+            HStack(spacing: ScalarSpace.s) {
+                VStack(alignment: .leading, spacing: ScalarSpace.xs) {
+                    Text(isBode ? "From" : "Min")
+                        .font(ScalarFont.meta)
+                        .foregroundStyle(ScalarBrand.inkSecondary)
                     TextField(isBode ? "1" : "-10", text: $rangeMinText)
                         .font(.system(size: 12, design: .monospaced))
                         .focused($rangeMinFocused)
                         .scalarInputField(isFocused: rangeMinFocused)
-                        .frame(width: 94)
+                        .frame(width: 96)
+                        .accessibilityLabel(isBode ? "Lowest frequency" : "Minimum")
                 }
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(isBode ? "fMax" : "Max")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.tertiary)
+                VStack(alignment: .leading, spacing: ScalarSpace.xs) {
+                    Text(isBode ? "To" : "Max")
+                        .font(ScalarFont.meta)
+                        .foregroundStyle(ScalarBrand.inkSecondary)
                     TextField(isBode ? "1e6" : "10", text: $rangeMaxText)
                         .font(.system(size: 12, design: .monospaced))
                         .focused($rangeMaxFocused)
                         .scalarInputField(isFocused: rangeMaxFocused)
-                        .frame(width: 94)
+                        .frame(width: 96)
+                        .accessibilityLabel(isBode ? "Highest frequency" : "Maximum")
                 }
             }
 
-            HStack {
-                Button("Auto Reset") {
+            HStack(spacing: ScalarSpace.s) {
+                Button("Automatic") {
                     vm.resetPlotRange()
                     showRangePopover = false
                 }
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .buttonStyle(.plain)
+                .buttonStyle(ScalarButtonStyle())
+                .help("Let Scalar choose the range")
 
-                Spacer()
+                Spacer(minLength: ScalarSpace.s)
 
                 Button("Apply") {
                     if let lo = Double(rangeMinText.trimmingCharacters(in: .whitespaces)),
@@ -1626,34 +1601,14 @@ struct ComprehensiveModeView: View {
                         vm.applyCustomPlotRange(minVal: lo, maxVal: hi)
                         showRangePopover = false
                     } else {
-                        vm.showToast("Enter valid numeric bounds")
+                        vm.showToast("Enter two numbers for the range")
                     }
                 }
-                .font(.system(size: 11.5, weight: .semibold))
+                .buttonStyle(ScalarProminentButtonStyle(size: .small))
                 .keyboardShortcut(.return, modifiers: [])
             }
         }
-        .padding(12)
-    }
-
-    private func plotModePill(_ title: String, tab: ScalarViewModel.PlotTab) -> some View {
-        let isSelected = vm.selectedPlotTab == tab
-        return Button {
-            withAnimation(.snappy(duration: 0.18, extraBounce: 0.0)) {
-                vm.selectPlotTab(tab)
-            }
-        } label: {
-            Text(title)
-                .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? ScalarBrand.accentText : glassSecondaryInk)
-                .padding(.horizontal, 12)
-                .frame(height: 24)
-                .background(
-                    ScalarAccentWash(shape: Capsule())
-                        .opacity(isSelected ? 1 : 0)
-                )
-        }
-        .buttonStyle(.plain)
+        .padding(ScalarSpace.l)
     }
 
     // MARK: - Collapsible Searchable History Drawer (Uniform 44pt Header)
@@ -1666,87 +1621,72 @@ struct ComprehensiveModeView: View {
         VStack(spacing: 0) {
             HStack(alignment: .center) {
                 Text("History")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(ScalarFont.paneTitle)
+                    .foregroundStyle(ScalarBrand.inkSecondary)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
-                if !vm.historyStore.entries.isEmpty {
-                    Text("\(vm.historyStore.entries.count)")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(.tertiary)
-                        .contentTransition(.numericText())
-                }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, ScalarSpace.l)
             .frame(height: Self.sidebarHeaderHeight)
 
             HairlineDivider()
 
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.tertiary)
-                TextField("Search history", text: $historyQuery)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12))
-                if !historyQuery.isEmpty {
-                    Button {
-                        historyQuery = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.065 : 0.05))
-            )
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 8)
+            ScalarSearchField(text: $historyQuery, prompt: "Search history")
+                .padding(.horizontal, ScalarSpace.m)
+                .padding(.top, ScalarSpace.m)
+                .padding(.bottom, ScalarSpace.s)
 
             let items = sortedHistoryItems
             if items.isEmpty {
-                Text(historyQuery.isEmpty ? "No history yet" : "No matches")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Group {
+                    if historyQuery.isEmpty {
+                        ScalarEmptyState(
+                            systemName: "clock.arrow.circlepath",
+                            title: "No History Yet",
+                            message: "Answers you calculate appear here. Click one to add it to the sheet."
+                        )
+                    } else {
+                        ScalarEmptyState(
+                            systemName: "text.magnifyingglass",
+                            title: "No Matches",
+                            message: "Nothing in your history matches “\(historyQuery)”."
+                        )
+                    }
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 4) {
+                    LazyVStack(spacing: ScalarSpace.xxs) {
                         ForEach(items) { entry in
                             historyRow(entry)
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.top, 4)
-                    .padding(.bottom, 16)
+                    .padding(.horizontal, ScalarSpace.s)
+                    .padding(.top, ScalarSpace.xs)
+                    .padding(.bottom, ScalarSpace.l)
                 }
             }
 
             if !vm.historyStore.entries.isEmpty {
                 HairlineDivider()
                 HStack {
-                    Text("\(vm.historyStore.entries.count) items")
-                        .font(.system(size: 10.5))
+                    Text("\(vm.historyStore.entries.count) \(vm.historyStore.entries.count == 1 ? "item" : "items")")
+                        .font(ScalarFont.meta)
                         .monospacedDigit()
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(ScalarBrand.inkTertiary)
                         .contentTransition(.numericText())
                     Spacer()
                     Button("Clear Unpinned") {
-                        vm.historyStore.clearUnpinned()
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            vm.historyStore.clearUnpinned()
+                        }
                     }
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(ScalarBrand.inkSecondary)
                     .buttonStyle(.plain)
+                    .help("Remove every entry that isn't pinned")
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 2)
+                .padding(.horizontal, ScalarSpace.l)
                 .frame(height: Self.statusBarHeight)
             }
         }
@@ -1769,13 +1709,13 @@ struct ComprehensiveModeView: View {
                         }
                         Text(entry.input)
                             .font(.system(size: 12, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.primary.opacity(0.92))
+                            .foregroundStyle(ScalarBrand.ink)
                             .lineLimit(1)
                     }
                     Text(entry.numeric ?? entry.exact)
-                        .font(.system(size: 11.5, weight: .regular))
+                        .font(ScalarFont.caption)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ScalarBrand.inkSecondary)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1798,13 +1738,13 @@ struct ComprehensiveModeView: View {
             .allowsHitTesting(isHovered)
             .help(entry.isPinned ? "Unpin" : "Pin to Top")
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.horizontal, ScalarSpace.s + 2)
+        .padding(.vertical, ScalarSpace.s)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: ScalarRadius.row, style: .continuous)
                 .fill(
                     isHovered
-                        ? Color.primary.opacity(0.06)
+                        ? Color.primary.opacity(0.05)
                         : (entry.isPinned ? ScalarBrand.accent.opacity(colorScheme == .dark ? 0.06 : 0.045) : Color.clear)
                 )
         )

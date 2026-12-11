@@ -17,19 +17,22 @@ struct AboutScalarView: View {
     }
 
     private let shortcuts: [(keys: String, label: String)] = [
-        ("⌥ Space", "Toggle Quick Mode globally"),
-        ("⌘ ↩", "Expand / Collapse Workbench"),
-        ("⌘ C / ⇧⌘C", "Copy Plain Result / LaTeX"),
-        ("⌘ T", "New Scratchpad Sheet"),
-        ("⌘ ,", "Open Settings")
+        ("⌥ Space", "Show or hide the Quick Bar"),
+        ("⌘ ↩", "Open in Workbench"),
+        ("⌘ C", "Copy result"),
+        ("⇧ ⌘ C", "Copy as LaTeX"),
+        ("⌘ T", "New sheet"),
+        ("⌘ ,", "Settings")
     ]
 
+    private var engineIsRunning: Bool {
+        engineStatusText.lowercased().contains("running")
+    }
+
     var body: some View {
-        VStack(spacing: 18) {
-            // Hero Icon + Title
+        VStack(spacing: ScalarSpace.xxl) {
+            // The website's rendered icon (porcelain by day, graphite by night) on its own light.
             VStack(spacing: 0) {
-                // The website's rendered icon (porcelain by day, graphite by night) on its own light.
-                // 84pt including the icon's transparent margin, as the app icon was drawn before.
                 ScalarBrandIcon(size: 84 * 824 / 1024)
                     .frame(width: 84, height: 84)
                     .background {
@@ -37,78 +40,72 @@ struct AboutScalarView: View {
                             .frame(width: 84 * 2.4, height: 84 * 1.6)
                             .offset(y: 12)
                     }
-                    .padding(.bottom, 12)
+                    .padding(.bottom, ScalarSpace.m)
 
                 Text("Scalar")
                     .font(.system(size: 22, weight: .bold))
-                    .padding(.bottom, 3)
+                    .foregroundStyle(ScalarBrand.ink)
+                    .padding(.bottom, ScalarSpace.xs)
 
                 Text("Symbolic math and engineering, one keystroke away.")
                     .font(.system(size: 12.5))
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 8)
+                    .foregroundStyle(ScalarBrand.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.bottom, ScalarSpace.m)
 
-                HStack(spacing: 8) {
+                HStack(spacing: ScalarSpace.s) {
                     Text("Version \(appVersion) (\(buildNumber))")
-                        .font(.system(size: 11.5, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
 
                     Text("·")
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(ScalarBrand.inkTertiary)
 
                     HStack(spacing: 5) {
-                        Circle()
-                            .fill(engineStatusText.lowercased().contains("running") ? ScalarBrand.accent : Color.secondary.opacity(0.6))
-                            .frame(width: 6.5, height: 6.5)
-                        Text("CAS: \(engineStatusText)")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
+                        ScalarStatusDot(color: engineIsRunning ? ScalarBrand.accent : ScalarBrand.inkTertiary, size: 6)
+                        Text("Engine: \(engineStatusText)")
                     }
                 }
+                .font(ScalarFont.caption)
+                .foregroundStyle(ScalarBrand.inkSecondary)
+                .accessibilityElement(children: .combine)
             }
 
-            // Compact Keyboard Shortcuts Card
-            VStack(alignment: .leading, spacing: 8) {
-                Text("KEYBOARD SHORTCUTS")
-                    .font(.system(size: 10, weight: .semibold))
-                    .tracking(0.6)
-                    .foregroundStyle(.tertiary)
-                    .padding(.bottom, 2)
-
-                ForEach(shortcuts, id: \.keys) { item in
-                    HStack(alignment: .center, spacing: 12) {
+            ScalarSection("Keyboard Shortcuts") {
+                ForEach(Array(shortcuts.enumerated()), id: \.element.keys) { index, item in
+                    if index > 0 { ScalarRowDivider() }
+                    HStack(alignment: .center, spacing: ScalarSpace.m) {
                         Text(item.label)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.primary.opacity(0.88))
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(ScalarBrand.ink)
                             .lineLimit(1)
-                        Spacer(minLength: 8)
+                        Spacer(minLength: ScalarSpace.s)
                         Text(item.keys)
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 8)
+                            .foregroundStyle(ScalarBrand.inkSecondary)
+                            .padding(.horizontal, ScalarSpace.s)
                             .frame(height: 22)
-                            .scalarWell(cornerRadius: 5)
+                            .scalarWell(cornerRadius: ScalarRadius.control)
                     }
+                    .padding(.horizontal, ScalarMetrics.rowInset)
+                    .frame(minHeight: 36)
+                    .accessibilityElement(children: .combine)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .scalarRaised(cornerRadius: 12, elevation: .low)
 
-            // Actions + MIT License Footer
-            VStack(spacing: 12) {
+            VStack(spacing: ScalarSpace.m) {
                 Button("Check for Updates…") {
                     onCheckForUpdates()
                 }
-                .controlSize(.regular)
+                .buttonStyle(ScalarButtonStyle(size: .regular))
 
-                Text("Copyright © 2026 Scalar · Licensed under the MIT License")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.tertiary)
+                Text("Copyright © 2026 Scalar · MIT License")
+                    .font(ScalarFont.meta)
+                    .foregroundStyle(ScalarBrand.inkTertiary)
             }
         }
-        .padding(24)
+        .padding(.horizontal, ScalarSpace.xxl)
+        .padding(.top, ScalarSpace.xxl)
+        .padding(.bottom, ScalarSpace.xl)
         .frame(width: 400)
         .scalarWindowRoot()
         .background {

@@ -204,42 +204,62 @@ struct HotKeyRecorderView: View {
     @State private var monitor: Any?
 
     var body: some View {
-        HStack(spacing: 8) {
+        let shape = RoundedRectangle(cornerRadius: ScalarRadius.control + 1, style: .continuous)
+        let isDefault = keyCode == GlobalHotKeyManager.defaultKeyCode && modifiers == GlobalHotKeyManager.defaultModifiers
+
+        HStack(spacing: ScalarSpace.s) {
             Button {
                 toggleRecording()
             } label: {
                 HStack(spacing: 6) {
                     if isRecording {
-                        Image(systemName: "record.circle")
-                            .foregroundStyle(.red)
-                        Text("Press shortcut…")
-                            .foregroundStyle(.secondary)
+                        ScalarStatusDot(color: Color(nsColor: .systemRed), size: 6)
+                        Text("Type a shortcut")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(ScalarBrand.inkSecondary)
                     } else {
                         Text(HotKeyFormatter.displayString(keyCode: keyCode, carbonModifiers: modifiers))
-                            .font(.system(.body, design: .rounded).weight(.medium))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(ScalarBrand.ink)
                     }
                 }
-                .frame(minWidth: 128, minHeight: 26)
-                .padding(.horizontal, 12)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isRecording ? ScalarBrand.accent.opacity(0.14) : Color.primary.opacity(0.06))
-                )
+                .frame(minWidth: 112)
+                .padding(.horizontal, ScalarSpace.s + 2)
+                .frame(height: 26)
+                .background {
+                    ZStack {
+                        // While recording, the field holds a soft halo of orange light.
+                        shape.stroke(ScalarBrand.accent.opacity(isRecording ? 0.25 : 0), lineWidth: 5)
+                        shape.fill(ScalarBrand.surface)
+                    }
+                }
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(isRecording ? ScalarBrand.accent : Color.primary.opacity(0.12), lineWidth: 0.5)
+                    shape.strokeBorder(
+                        isRecording ? ScalarBrand.accent : ScalarBrand.borderStrong,
+                        lineWidth: isRecording ? 1.25 : 0.5
+                    )
                 )
+                .contentShape(shape)
+                .animation(.easeOut(duration: 0.15), value: isRecording)
             }
             .buttonStyle(.plain)
+            .help(isRecording ? "Press the new shortcut, or Esc to cancel" : "Click to record a new shortcut")
+            .accessibilityLabel("Keyboard shortcut")
+            .accessibilityValue(isRecording ? "Recording" : HotKeyFormatter.displayString(keyCode: keyCode, carbonModifiers: modifiers))
 
-            if keyCode != GlobalHotKeyManager.defaultKeyCode || modifiers != GlobalHotKeyManager.defaultModifiers {
-                Button("Reset") {
+            if !isDefault {
+                Button {
                     stopRecording()
                     keyCode = GlobalHotKeyManager.defaultKeyCode
                     modifiers = GlobalHotKeyManager.defaultModifiers
                     onChanged(keyCode, modifiers)
+                } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 11, weight: .semibold))
                 }
-                .controlSize(.small)
+                .buttonStyle(ScalarButtonStyle())
+                .help("Use the default shortcut")
+                .accessibilityLabel("Use the default shortcut")
             }
         }
         .onDisappear {

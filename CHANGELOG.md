@@ -5,6 +5,28 @@ All notable changes to **Scalar** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Settings, rebuilt**: Settings now works like System Settings.
+  - **Sidebar:** On macOS 26 the sidebar is a pane of Liquid Glass floating inside the window, with the window controls on it. Earlier macOS versions get the standard vibrant sidebar. A search field at the top (⌘F) filters the pages and highlights every matching setting. Plain symbols replace the keycap tiles, and the selected page takes the molten wash.
+  - **Every setting explains itself:** Each row has a short caption saying what it does. For example, Write parallel as // says that Workbench lines starting with // are then no longer comments.
+  - **Quieter controls:** Solid orange segmented controls are gone. Angle unit and imaginary unit use a compact segmented control where only the selected segment holds the orange light. Pop-up menus are native and tinted ink. Significant digits uses a − / + stepper. A live preview shows 4700, 0.000022 and 1 234 567 in the chosen format.
+  - **Appearance:** Theme is chosen from three small window previews (System, Light, Dark). The Glass slider is labelled Frosted to Clear. The formula preview sits in a recessed well.
+  - **Updates:** A summary card shows the version, when Scalar last checked and the one action that fits, with release notes and download progress in place. The feed URL moved under Advanced.
+  - **General:** Restore defaults now asks for confirmation inside its row and says that your history and sheets are kept.
+  - The window opens larger (780 × 580), and the page title sits in the toolbar band.
+- **One layout system across the app**: Settings, Workbench, About and Update now share one spacing scale (4pt base), one set of corner radii, one type scale and one set of components (sections, rows, segmented control, stepper, buttons, search field, empty states). They're documented under Layout in `docs/brand/README.md`.
+- **Workbench**:
+  - The Inspector shows its results as grouped rows on one card instead of a separate card per result. Variables & Functions has a title above its card and a disclosure chevron.
+  - History, Inspector and the plot pane have empty states that say what to do next.
+  - The plot type switch (2D, Bode, Pole-Zero) uses the new segmented control.
+  - The Range popover has Automatic and Apply buttons.
+  - The status bar no longer wraps onto two lines. When the window is narrow, the key hints are hidden first.
+- **Quick Bar and Workbench** share one RAD | j toggle.
+- **About and Software Update** use the shared sections, buttons and wells. About lists the shortcuts as rows with keycaps.
+
 ## [1.1.2] - 2026-12-11
 
 ### Changed

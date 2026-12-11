@@ -486,35 +486,13 @@ struct QuickModeView: View {
 
                 // Right: Minimal RAD/j toggles + Expand to Workbench icon
                 HStack(spacing: 8) {
-                    HStack(spacing: 0) {
-                        Button {
-                            vm.toggleAngleMode()
-                        } label: {
-                            Text(vm.settings.angleMode.displayName)
-                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(pillInk)
-                                .padding(.horizontal, 9)
-                                .frame(height: Self.stripControlHeight)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Toggle Radians / Degrees")
-
-                        HairlineDivider(axis: .vertical)
-                            .frame(height: 12)
-
-                        Button {
-                            vm.toggleImagUnit()
-                        } label: {
-                            Text(vm.settings.imagUnit.displayName)
-                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(pillInk)
-                                .padding(.horizontal, 9)
-                                .frame(height: Self.stripControlHeight)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Toggle Imaginary Unit (j / i)")
-                    }
-                    .scalarGlassCapsule(interactive: true)
+                    ScalarModeToggle(
+                        angleLabel: vm.settings.angleMode.displayName,
+                        imaginaryLabel: vm.settings.imagUnit.displayName,
+                        height: Self.stripControlHeight,
+                        onToggleAngle: { vm.toggleAngleMode() },
+                        onToggleImaginary: { vm.toggleImagUnit() }
+                    )
 
                     Button {
                         triggerExpand()
