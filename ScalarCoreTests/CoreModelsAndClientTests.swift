@@ -632,4 +632,63 @@ struct CoreModelsAndClientTests {
         #expect(tex.contains("4700"))
         #expect(tex.contains("% 1/0 -> Error: Division by zero"))
     }
+
+    @Test("Corrupt JSON backup, LaTeX note export, NaN settings safety, and formatter boundary regressions")
+    @MainActor
+    func testHardeningModelsAndFormattingRegressions() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ScalarCorruptBackup-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        // Corrupt scratchpads.json is backed up instead of silently destroyed
+        let scratchURL = tmpDir.appendingPathComponent("scratchpads.json")
+        try Data("{corrupt json".utf8).write(to: scratchURL)
+        let store = ScratchpadStore(storageURL: scratchURL)
+        #expect(!store.sheets.isEmpty)
+        let dirContents = try FileManager.default.contentsOfDirectory(atPath: tmpDir.path)
+        #expect(dirContents.contains(where: { $0.hasPrefix("scratchpads.corrupt-") }))
+
+        // Corrupt history.json is backed up too
+        let historyURL = tmpDir.appendingPathComponent("history.json")
+        try Data("{bad history".utf8).write(to: historyURL)
+        let history = HistoryStore(storageURL: historyURL)
+        #expect(history.entries.isEmpty)
+        let dirContents2 = try FileManager.default.contentsOfDirectory(atPath: tmpDir.path)
+        #expect(dirContents2.contains(where: { $0.hasPrefix("history.corrupt-") }))
+
+        // exportLatex strips inline # notes and escapes ^ / ~
+        let noteSheet = ScratchpadSheet(
+            title: "Filter ~1^2",
+            lines: [
+                ScratchpadLine(input: "fc = 1/(2*pi*R*C)  # Hz", lastExact: "338.6", lastLatex: "338.6")
+            ]
+        )
+        let latexOut = noteSheet.exportLatex()
+        #expect(latexOut.contains("\\textasciitilde{}"))
+        #expect(latexOut.contains("\\textasciicircum{}"))
+        #expect(latexOut.contains("\\text{Hz}"))
+        #expect(!latexOut.contains("# Hz"))
+
+        // ScalarSettings NaN values clamp cleanly instead of recursing infinitely
+        let suiteName = "com.scalar.tests.nan.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = ScalarSettings(userDefaults: defaults)
+        settings.evalTimeoutSeconds = .nan
+        settings.glassIntensity = .nan
+        settings.mathFontSize = .nan
+        #expect(settings.evalTimeoutSeconds == 3.0)
+        #expect(settings.glassIntensity == 0.72)
+        #expect(settings.mathFontSize == 18.0)
+
+        // NumberFormatting femto complex, NaN complex, SI separation, and rounding boundary sig figs
+        let femto = ScalarNumberFormatter.formatComplex(real: 1e-13, imag: 2e-13, imagUnit: .j, style: .engineering, precision: 3)
+        #expect(femto != "0")
+        #expect(femto.contains("100 f"))
+        #expect(femto.contains("200 f j"))
+        #expect(ScalarNumberFormatter.formatComplex(real: .nan, imag: 0) == "NaN")
+        #expect(ScalarNumberFormatter.format(999.999, style: .engineering, precision: 3, trimTrailingZeros: false) == "1.00 k")
+        #expect(ScalarNumberFormatter.format(9.9999, style: .scientific, precision: 3, trimTrailingZeros: false) == "1.00e1")
+    }
 }

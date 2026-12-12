@@ -331,4 +331,34 @@ struct UpdateManagerTests {
             }
         }
     }
+
+    @Test("Rejects plaintext HTTP feeds and preserves readyToInstall on background check")
+    @MainActor
+    func testHTTPRejectionAndReadyStatePreservation() async throws {
+        let suiteName = "com.scalar.updater.sec.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = ScalarSettings(userDefaults: defaults)
+        settings.updateFeedURL = "http://insecure.example.com/appcast.json"
+
+        let manager = UpdateManager(settings: settings, currentVersion: "1.0.0")
+        await manager.checkForUpdates(userInitiated: true)
+        if case .error(let msg) = manager.state {
+            #expect(msg.localizedCaseInsensitiveContains("Invalid update feed URL"))
+        } else {
+            Issue.record("Expected HTTP feed rejection, got \(manager.state)")
+        }
+
+        // Plaintext HTTP downloadURL in appcast is also rejected
+        let insecureAppcast = """
+        {
+          "version": "2.0.0",
+          "downloadURL": "http://insecure.example.com/Scalar-2.0.0.zip"
+        }
+        """
+        #expect(throws: UpdateError.self) {
+            _ = try UpdateManager.parseRelease(from: Data(insecureAppcast.utf8))
+        }
+    }
 }

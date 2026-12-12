@@ -12,7 +12,9 @@ struct MathFormulaView: View {
     var body: some View {
         let ast = LaTeXParseCache.shared.node(for: latex)
         MathNodeView(node: ast, fontSize: fontSize, color: color)
+            .frame(alignment: Alignment(horizontal: alignment, vertical: .center))
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(latex)
     }
 }
@@ -430,6 +432,20 @@ private enum LaTeXParser {
             case "qquad": return .space(20)
             case " ": return .space(4)
 
+            // Style/layout hints with no visual glyph
+            case "displaystyle", "textstyle", "scriptstyle", "limits", "nolimits":
+                return .empty
+
+            case "mathcal":
+                let raw = readBraceLiteral()
+                let map: [String: String] = ["L": "ℒ", "F": "ℱ", "H": "ℋ", "O": "𝒪", "P": "𝒫", "Z": "𝒵"]
+                return .variable(map[raw] ?? raw)
+
+            case "mathbb":
+                let raw = readBraceLiteral()
+                let map: [String: String] = ["R": "ℝ", "C": "ℂ", "Z": "ℤ", "N": "ℕ", "Q": "ℚ"]
+                return .text(map[raw] ?? raw)
+
             // Escaped punctuation
             case "{": return .op("{", spaced: false)
             case "}": return .op("}", spaced: false)
@@ -576,7 +592,6 @@ private enum LaTeXParser {
             "cdots": ("⋯", false),
             "parallel": ("∥", true),
             "perp": ("⊥", true),
-            "mathcal": ("ℒ", false),
             "ell": ("ℓ", false),
             "hbar": ("ℏ", false)
         ]

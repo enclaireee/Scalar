@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ScalarCore
 
 // MARK: - Equatable Helpers (NaN-safe value comparisons)
 
@@ -321,8 +322,11 @@ struct PlotCanvasView: View {
 
                     // Transparent AppKit scroll-wheel interceptor for smooth trackpad/mouse zoom
                     if !isExporting {
-                        ScrollWheelOverlay { deltaY in
-                            let factor: CGFloat = deltaY > 0 ? 1.10 : 0.91
+                        ScrollWheelOverlay { deltaY, isPrecise in
+                            // Trackpad precise deltas are small per-frame pixels; mouse wheels are discrete ticks
+                            let sensitivity: CGFloat = isPrecise ? 0.008 : 0.08
+                            let clampedStep = min(max(deltaY * sensitivity, -0.35), 0.35)
+                            let factor = exp(clampedStep)
                             zoomScale = min(max(zoomScale * factor, 0.2), 25.0)
                             scheduleRangeChange()
                         }
@@ -810,6 +814,7 @@ struct PlotCanvasView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Zoom In")
+                .accessibilityLabel("Zoom In")
 
                 HairlineDivider(axis: .vertical)
                     .frame(height: 12)
@@ -827,6 +832,7 @@ struct PlotCanvasView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Zoom Out")
+                .accessibilityLabel("Zoom Out")
 
                 if zoomScale != 1.0 || panOffset != .zero || hasCustomRange {
                     HairlineDivider(axis: .vertical)
@@ -857,6 +863,7 @@ struct PlotCanvasView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Reset Zoom & Pan")
+                    .accessibilityLabel("Reset Zoom and Pan")
                     .transition(.opacity)
                 }
 
@@ -884,6 +891,7 @@ struct PlotCanvasView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Copy Plot as PNG")
+                    .accessibilityLabel("Copy Plot as PNG")
                 }
             }
             .padding(.horizontal, 3)
@@ -1469,33 +1477,42 @@ struct PlotCanvasView: View {
 
                 if b.count >= 2 {
                     var path = Path()
-                    var pts: [CGPoint] = []
+                    var fillSegments: [[CGPoint]] = []
+                    var currentSegment: [CGPoint] = []
                     var started = false
                     for i in 0..<b.count {
                         let db = data.magDb[i]
-                        guard db.isFinite else { started = false; continue }
+                        guard db.isFinite else {
+                            if currentSegment.count >= 2 { fillSegments.append(currentSegment) }
+                            currentSegment.removeAll(keepingCapacity: true)
+                            started = false
+                            continue
+                        }
                         let pt = CGPoint(x: mapLogX(b.logFreqs[i]), y: mapMagY(db))
                         if !started { path.move(to: pt); started = true } else { path.addLine(to: pt) }
-                        pts.append(pt)
+                        currentSegment.append(pt)
                     }
-                    if pts.count >= 2 {
-                        var fillPath = Path()
-                        fillPath.move(to: CGPoint(x: pts.first!.x, y: magRect.maxY))
-                        for p in pts { fillPath.addLine(to: p) }
-                        fillPath.addLine(to: CGPoint(x: pts.last!.x, y: magRect.maxY))
-                        fillPath.closeSubpath()
+                    if currentSegment.count >= 2 { fillSegments.append(currentSegment) }
+                    if !fillSegments.isEmpty {
                         let grad = Gradient(colors: [
                             ScalarBrand.accent.opacity(0.22),
                             ScalarBrand.accent.opacity(0.0)
                         ])
-                        layer.fill(
-                            fillPath,
-                            with: .linearGradient(
-                                grad,
-                                startPoint: CGPoint(x: magRect.midX, y: magRect.minY),
-                                endPoint: CGPoint(x: magRect.midX, y: magRect.maxY)
+                        for seg in fillSegments {
+                            var fillPath = Path()
+                            fillPath.move(to: CGPoint(x: seg.first!.x, y: magRect.maxY))
+                            for p in seg { fillPath.addLine(to: p) }
+                            fillPath.addLine(to: CGPoint(x: seg.last!.x, y: magRect.maxY))
+                            fillPath.closeSubpath()
+                            layer.fill(
+                                fillPath,
+                                with: .linearGradient(
+                                    grad,
+                                    startPoint: CGPoint(x: magRect.midX, y: magRect.minY),
+                                    endPoint: CGPoint(x: magRect.midX, y: magRect.maxY)
+                                )
                             )
-                        )
+                        }
                     }
                     layer.stroke(path, with: ScalarBrand.moltenShading(across: magRect), style: StrokeStyle(lineWidth: compact ? 2.25 : 2.5, lineCap: .round, lineJoin: .round))
                 }
@@ -1612,16 +1629,20 @@ struct PlotCanvasView: View {
             allPts.map { max(abs($0.re), abs($0.im)) }.max() ?? 1.0,
             1.0
         )
-        let span = (maxCoord * 1.4) / Double(zoomScale)
-        let reShift = -Double(panOffset.width / plotRect.width) * (span * 2)
-        let imShift = Double(panOffset.height / plotRect.height) * (span * 2)
+        let baseSpan = (maxCoord * 1.4) / Double(zoomScale)
+        // Preserve 1:1 geometric aspect ratio on the s-plane so constant-ωn circles remain circular
+        let aspect = Double(plotRect.width / max(plotRect.height, 1.0))
+        let reSpan = aspect >= 1.0 ? baseSpan * aspect : baseSpan
+        let imSpan = aspect >= 1.0 ? baseSpan : baseSpan / max(aspect, 0.1)
+        let reShift = -Double(panOffset.width / plotRect.width) * (reSpan * 2)
+        let imShift = Double(panOffset.height / plotRect.height) * (imSpan * 2)
 
         return PoleZeroBounds(
             plotRect: plotRect,
-            reMin: -span + reShift,
-            reMax: span + reShift,
-            imMin: -span + imShift,
-            imMax: span + imShift
+            reMin: -reSpan + reShift,
+            reMax: reSpan + reShift,
+            imMin: -imSpan + imShift,
+            imMax: imSpan + imShift
         )
     }
 
@@ -1668,6 +1689,7 @@ struct PlotCanvasView: View {
                     lastReLabelX = clampedX
                 }
             }
+            let imagSuffix = ScalarSettings.shared.imagUnit.rawValue
             for ty in niceTicks(min: imMin, max: imMax, count: 5) {
                 let py = mapIm(ty)
                 var p = Path()
@@ -1675,7 +1697,7 @@ struct PlotCanvasView: View {
                 p.addLine(to: CGPoint(x: plotRect.maxX, y: py))
                 context.stroke(p, with: .color(gridColor), lineWidth: 0.5)
                 context.draw(
-                    Text("\(formatTick(ty))j").font(.system(size: 9)).monospacedDigit().foregroundStyle(labelColor),
+                    Text("\(formatTick(ty))\(imagSuffix)").font(.system(size: 9)).monospacedDigit().foregroundStyle(labelColor),
                     at: CGPoint(x: plotRect.minX - 8, y: py),
                     anchor: .trailing
                 )
@@ -1773,14 +1795,15 @@ struct PlotCanvasView: View {
     private func formatComplex(re: Double, im: Double) -> String {
         if abs(im) < 1e-9 { return formatReadout(re) }
         let sign = im >= 0 ? "+" : "−"
-        return "\(formatReadout(re)) \(sign) \(formatReadout(abs(im)))j"
+        let u = ScalarSettings.shared.imagUnit.rawValue
+        return "\(formatReadout(re)) \(sign) \(formatReadout(abs(im)))\(u)"
     }
 }
 
 // MARK: - AppKit Scroll-Wheel Overlay for Smooth Zoom
 
 private struct ScrollWheelOverlay: NSViewRepresentable {
-    var onScroll: (CGFloat) -> Void
+    var onScroll: (CGFloat, Bool) -> Void
 
     func makeNSView(context: Context) -> ScrollCaptureNSView {
         let view = ScrollCaptureNSView()
@@ -1793,11 +1816,11 @@ private struct ScrollWheelOverlay: NSViewRepresentable {
     }
 
     final class ScrollCaptureNSView: NSView {
-        var onScroll: ((CGFloat) -> Void)?
+        var onScroll: ((CGFloat, Bool) -> Void)?
 
         override func scrollWheel(with event: NSEvent) {
             if abs(event.scrollingDeltaY) > 0.01 {
-                onScroll?(event.scrollingDeltaY)
+                onScroll?(event.scrollingDeltaY, event.hasPreciseScrollingDeltas)
             } else {
                 super.scrollWheel(with: event)
             }

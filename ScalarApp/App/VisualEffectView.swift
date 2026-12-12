@@ -145,38 +145,54 @@ struct ScalarHoverButtonStyle: ButtonStyle {
     var isActive: Bool = false
     var accentTint: Bool = false
 
-    @State private var isHovered: Bool = false
-    @Environment(\.colorScheme) private var colorScheme
-
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(backgroundColor(isPressed: configuration.isPressed))
-            )
-            .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .onHover { hovering in
-                withAnimation(.easeOut(duration: 0.11)) {
-                    isHovered = hovering
-                }
-            }
-            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+        ScalarHoverButtonBody(
+            configuration: configuration,
+            cornerRadius: cornerRadius,
+            isActive: isActive,
+            accentTint: accentTint
+        )
     }
 
-    private func backgroundColor(isPressed: Bool) -> Color {
-        if isActive {
-            let base = accentTint ? ScalarBrand.accent : Color.primary
-            if isPressed { return base.opacity(accentTint ? 0.20 : 0.13) }
-            if isHovered { return base.opacity(accentTint ? 0.16 : 0.10) }
-            return base.opacity(accentTint ? 0.12 : 0.08)
+    private struct ScalarHoverButtonBody: View {
+        let configuration: Configuration
+        let cornerRadius: CGFloat
+        let isActive: Bool
+        let accentTint: Bool
+
+        @State private var isHovered: Bool = false
+        @Environment(\.colorScheme) private var colorScheme
+
+        var body: some View {
+            configuration.label
+                .background(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(backgroundColor(isPressed: configuration.isPressed))
+                )
+                .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .onHover { hovering in
+                    withAnimation(.easeOut(duration: 0.11)) {
+                        isHovered = hovering
+                    }
+                }
+                .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
         }
-        if isPressed {
-            return colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.085)
+
+        private func backgroundColor(isPressed: Bool) -> Color {
+            if isActive {
+                let base = accentTint ? ScalarBrand.accent : Color.primary
+                if isPressed { return base.opacity(accentTint ? 0.20 : 0.13) }
+                if isHovered { return base.opacity(accentTint ? 0.16 : 0.10) }
+                return base.opacity(accentTint ? 0.12 : 0.08)
+            }
+            if isPressed {
+                return colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.085)
+            }
+            if isHovered {
+                return Color.primary.opacity(0.06)
+            }
+            return .clear
         }
-        if isHovered {
-            return Color.primary.opacity(0.06)
-        }
-        return .clear
     }
 }
 
@@ -189,6 +205,7 @@ struct CopyFeedbackButton: View {
     var action: () -> Void
 
     @State private var copied: Bool = false
+    @State private var resetTask: Task<Void, Never>?
 
     var body: some View {
         Button {
@@ -196,8 +213,10 @@ struct CopyFeedbackButton: View {
             withAnimation(.snappy(duration: 0.18, extraBounce: 0.0)) {
                 copied = true
             }
-            Task { @MainActor in
+            resetTask?.cancel()
+            resetTask = Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(1150))
+                guard !Task.isCancelled else { return }
                 withAnimation(.easeOut(duration: 0.16)) {
                     copied = false
                 }
@@ -211,5 +230,6 @@ struct CopyFeedbackButton: View {
         }
         .buttonStyle(ScalarHoverButtonStyle(cornerRadius: cornerRadius))
         .help(helpText)
+        .accessibilityLabel(helpText)
     }
 }

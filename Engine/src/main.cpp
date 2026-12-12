@@ -442,8 +442,8 @@ static EvalContext parseContext(yyjson_val* root,
 
 // Deterministic JSON text for a value: object keys sorted, so dictionaries that differ only in key
 // order (Swift's JSONEncoder does not sort) produce the same cache key.
-static void appendCanonicalJson(yyjson_val* v, std::string& out) {
-    if (!v) {
+static void appendCanonicalJson(yyjson_val* v, std::string& out, int depth = 0) {
+    if (!v || depth > 64) {
         out += "null";
         return;
     }
@@ -467,7 +467,7 @@ static void appendCanonicalJson(yyjson_val* v, std::string& out) {
                 out += c;
             }
             out += "\":";
-            appendCanonicalJson(item, out);
+            appendCanonicalJson(item, out, depth + 1);
         }
         out += '}';
         return;
@@ -478,7 +478,7 @@ static void appendCanonicalJson(yyjson_val* v, std::string& out) {
         size_t idx, max;
         yyjson_arr_foreach(v, idx, max, item) {
             if (idx > 0) out += ',';
-            appendCanonicalJson(item, out);
+            appendCanonicalJson(item, out, depth + 1);
         }
         out += ']';
         return;
@@ -546,8 +546,19 @@ static double getNumField(yyjson_val* root, const char* key, double def) {
 
 static int getIntField(yyjson_val* root, const char* key, int def) {
     if (yyjson_val* v = yyjson_obj_get(root, key)) {
-        if (yyjson_is_int(v)) return static_cast<int>(yyjson_get_sint(v));
-        if (yyjson_is_num(v)) return static_cast<int>(yyjson_get_num(v));
+        if (yyjson_is_int(v)) {
+            int64_t s = yyjson_get_sint(v);
+            if (s < INT_MIN) return INT_MIN;
+            if (s > INT_MAX) return INT_MAX;
+            return static_cast<int>(s);
+        }
+        if (yyjson_is_num(v)) {
+            double d = yyjson_get_num(v);
+            if (!std::isfinite(d)) return def;
+            if (d < static_cast<double>(INT_MIN)) return INT_MIN;
+            if (d > static_cast<double>(INT_MAX)) return INT_MAX;
+            return static_cast<int>(d);
+        }
     }
     return def;
 }
@@ -724,18 +735,28 @@ static void handleInspect(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* 
         try {
             auto pz = computePoleZero(targetExpr, pzVar, ctx);
             if (!pz.poles.empty()) {
-                bool hasRHP = false;
+                bool unstable = false;
                 bool hasImagAxis = false;
+                std::vector<std::complex<double>> imagAxisPoles;
                 for (const auto& p : pz.poles) {
                     if (p.real() > 1e-9) {
-                        hasRHP = true;
+                        unstable = true;
                         break;
                     }
                     if (std::abs(p.real()) <= 1e-9) {
+                        // Repeated poles on the jw-axis (e.g. 1/s^2, 1/(s^2+w^2)^2) are unstable!
+                        for (const auto& prev : imagAxisPoles) {
+                            if (std::abs(p - prev) < 1e-5) {
+                                unstable = true;
+                                break;
+                            }
+                        }
+                        if (unstable) break;
+                        imagAxisPoles.push_back(p);
                         hasImagAxis = true;
                     }
                 }
-                std::string stab = hasRHP ? "Unstable" : (hasImagAxis ? "Marginally Stable" : "BIBO Stable");
+                std::string stab = unstable ? "Unstable" : (hasImagAxis ? "Marginally Stable" : "BIBO Stable");
                 pushItem("Stability", stab, "\\text{" + stab + "}");
             }
             std::string pStr, zStr;
@@ -749,6 +770,8 @@ static void handleInspect(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* 
             }
             pushItem("Poles", pStr.empty() ? "none" : pStr, pStr.empty() ? "\\text{none}" : pStr);
             pushItem("Zeros", zStr.empty() ? "none" : zStr, zStr.empty() ? "\\text{none}" : zStr);
+        } catch (const CancelledError&) {
+            throw;
         } catch (...) {}
     };
 
@@ -757,35 +780,35 @@ static void handleInspect(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* 
             try {
                 ExprPtr sol = solveEquation(res, *fv.begin(), ctx);
                 pushExpr("Solutions (" + *fv.begin() + ")", sol);
-            } catch (...) {}
+            } catch (const CancelledError&) { throw; } catch (...) {}
         }
     } else if (res->kind == ExprKind::Matrix) {
         if (res->rows == res->cols) {
-            try { pushExpr("Determinant", matrixDet(res, ctx)); } catch (...) {}
-            try { pushExpr("Trace", matrixTrace(res, ctx)); } catch (...) {}
-            try { pushExpr("Inverse", matrixInv(res, ctx)); } catch (...) {}
-            try { pushExpr("Eigenvalues", matrixEigenvals(res, ctx)); } catch (...) {}
+            try { pushExpr("Determinant", matrixDet(res, ctx)); } catch (const CancelledError&) { throw; } catch (...) {}
+            try { pushExpr("Trace", matrixTrace(res, ctx)); } catch (const CancelledError&) { throw; } catch (...) {}
+            try { pushExpr("Inverse", matrixInv(res, ctx)); } catch (const CancelledError&) { throw; } catch (...) {}
+            try { pushExpr("Eigenvalues", matrixEigenvals(res, ctx)); } catch (const CancelledError&) { throw; } catch (...) {}
         }
-        try { pushExpr("RREF", matrixRref(res, ctx)); } catch (...) {}
-        try { pushExpr("Transpose", matrixTranspose(res)); } catch (...) {}
+        try { pushExpr("RREF", matrixRref(res, ctx)); } catch (const CancelledError&) { throw; } catch (...) {}
+        try { pushExpr("Transpose", matrixTranspose(res)); } catch (const CancelledError&) { throw; } catch (...) {}
     } else if (isTransferFunction(res, ctx)) {
         const std::string tfVar = *fv.begin();
         pushPoleZeroAndStability(res, tfVar);
         try {
             ExprPtr dc = simplify(substitute(res, tfVar, Expr::makeInt(0)), ctx);
             pushExpr("DC Gain", dc);
-        } catch (...) {}
+        } catch (const CancelledError&) { throw; } catch (...) {}
         ExprPtr sDomain = (tfVar == "s") ? res : toSDomainExpr(res, tfVar, ctx);
         try {
             ExprPtr pf = partialFractionsExpr(sDomain, "s", ctx);
             if (!exprEqual(pf, sDomain)) pushExpr("Partial Fractions", pf);
-        } catch (...) {}
+        } catch (const CancelledError&) { throw; } catch (...) {}
         try {
             ExprPtr il = inverseLaplaceTransform(sDomain, "s", "t", ctx);
             if (!(il->kind == ExprKind::Func && il->name == "ilaplace")) {
                 pushExpr("Impulse Response h(t)", il);
             }
-        } catch (...) {}
+        } catch (const CancelledError&) { throw; } catch (...) {}
     } else if (fv.size() == 1) {
         const std::string& var = *fv.begin();
         if (isRationalTransferFunction(res, var, ctx)) {
@@ -794,29 +817,29 @@ static void handleInspect(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* 
         try {
             ExprPtr expd = expandExpr(res, ctx);
             if (!exprEqual(expd, res)) pushExpr("Expanded", expd);
-        } catch (...) {}
+        } catch (const CancelledError&) { throw; } catch (...) {}
         try {
             ExprPtr fac = factorExpr(res, ctx);
             if (!exprEqual(fac, res)) pushExpr("Factored", fac);
-        } catch (...) {}
+        } catch (const CancelledError&) { throw; } catch (...) {}
         try {
             ExprPtr pf = partialFractionsExpr(res, var, ctx);
             if (!exprEqual(pf, res)) pushExpr("Partial Fractions", pf);
-        } catch (...) {}
+        } catch (const CancelledError&) { throw; } catch (...) {}
         try {
             ExprPtr d = diffExpr(res, var, ctx);
             pushExpr("Derivative", d);
-        } catch (...) {}
+        } catch (const CancelledError&) { throw; } catch (...) {}
         try {
             ExprPtr ig = indefiniteIntegral(res, var, ctx);
             if (!(ig->kind == ExprKind::Func && ig->name == "int")) {
                 pushExpr("Integral", ig);
             }
-        } catch (...) {}
+        } catch (const CancelledError&) { throw; } catch (...) {}
         try {
             ExprPtr roots = solveEquation(res, var, ctx);
             pushExpr("Roots", roots);
-        } catch (...) {}
+        } catch (const CancelledError&) { throw; } catch (...) {}
     } else if (fv.empty()) {
         std::complex<double> z;
         if (evalComplex(res, ctx, z) && std::isfinite(z.real()) && std::isfinite(z.imag())) {

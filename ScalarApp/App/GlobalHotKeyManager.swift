@@ -19,12 +19,41 @@ final class GlobalHotKeyManager {
     static let defaultKeyCode: UInt32 = UInt32(kVK_Space)
     static let defaultModifiers: UInt32 = UInt32(optionKey)
 
+    static let pauseRecordingNotification = Notification.Name("ScalarHotKeyPauseForRecording")
+    static let resumeRecordingNotification = Notification.Name("ScalarHotKeyResumeAfterRecording")
+
+    private var savedRegistration: (keyCode: UInt32, carbonModifiers: UInt32)?
+    private var pauseObserver: NSObjectProtocol?
+    private var resumeObserver: NSObjectProtocol?
+
     init(onTrigger: @escaping @MainActor () -> Void) {
         self.onTrigger = onTrigger
         installEventHandler()
+        pauseObserver = NotificationCenter.default.addObserver(
+            forName: Self.pauseRecordingNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isRegistered else { return }
+                self.unregister()
+            }
+        }
+        resumeObserver = NotificationCenter.default.addObserver(
+            forName: Self.resumeRecordingNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isRegistered, let saved = self.savedRegistration else { return }
+                self.register(keyCode: saved.keyCode, carbonModifiers: saved.carbonModifiers)
+            }
+        }
     }
 
     deinit {
+        if let pauseObserver { NotificationCenter.default.removeObserver(pauseObserver) }
+        if let resumeObserver { NotificationCenter.default.removeObserver(resumeObserver) }
         if let hotKeyRef {
             UnregisterEventHotKey(hotKeyRef)
         }
@@ -35,6 +64,7 @@ final class GlobalHotKeyManager {
 
     func register(keyCode: UInt32, carbonModifiers: UInt32) {
         unregister()
+        savedRegistration = (keyCode, carbonModifiers)
 
         let eventHotKeyID = EventHotKeyID(
             signature: Self.signature,
@@ -271,6 +301,7 @@ struct HotKeyRecorderView: View {
 
     private func startRecording() {
         isRecording = true
+        NotificationCenter.default.post(name: GlobalHotKeyManager.pauseRecordingNotification, object: nil)
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if event.keyCode == UInt16(kVK_Escape) {
                 stopRecording()
@@ -291,10 +322,14 @@ struct HotKeyRecorderView: View {
     }
 
     private func stopRecording() {
+        let wasRecording = isRecording
         isRecording = false
         if let monitor {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil
+        }
+        if wasRecording {
+            NotificationCenter.default.post(name: GlobalHotKeyManager.resumeRecordingNotification, object: nil)
         }
     }
 }

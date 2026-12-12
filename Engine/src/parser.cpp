@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <cmath>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -66,8 +67,17 @@ static ExprPtr parseDecimalToExpr(const std::string& numStr) {
     size_t ePos = numStr.find_first_of("eE");
     std::string mant = (ePos == std::string::npos) ? numStr : numStr.substr(0, ePos);
     long exp10 = 0;
+    bool expOverflow = false;
     if (ePos != std::string::npos) {
-        exp10 = std::stol(numStr.substr(ePos + 1));
+        try {
+            exp10 = std::stol(numStr.substr(ePos + 1));
+        } catch (const std::out_of_range&) {
+            expOverflow = true;
+            std::string expPart = numStr.substr(ePos + 1);
+            bool negExp = !expPart.empty() && expPart[0] == '-';
+            return negExp ? Expr::makeInt(0)
+                          : Expr::makeReal(std::numeric_limits<double>::infinity());
+        }
     }
     size_t dotPos = mant.find('.');
     std::string digits;
@@ -84,7 +94,7 @@ static ExprPtr parseDecimalToExpr(const std::string& numStr) {
     }
     digits = digits.substr(firstNonZero);
 
-    if (exp10 >= -18 && exp10 <= 18 && digits.size() <= 40) {
+    if (!expOverflow && exp10 >= -18 && exp10 <= 18 && digits.size() <= 40) {
         mpz_class num(digits, 10);
         mpz_class den(1);
         if (exp10 > 0) {
@@ -98,7 +108,12 @@ static ExprPtr parseDecimalToExpr(const std::string& numStr) {
         q.canonicalize();
         return Expr::makeRat(q);
     }
-    return Expr::makeReal(std::stod(numStr));
+    try {
+        return Expr::makeReal(std::stod(numStr));
+    } catch (const std::out_of_range&) {
+        if (exp10 < 0) return Expr::makeReal(0.0);
+        return Expr::makeReal(std::numeric_limits<double>::infinity());
+    }
 }
 
 static std::vector<Token> tokenize(const std::string& s,
@@ -301,6 +316,18 @@ private:
     const std::set<std::string>& knownFuncs_;
     bool degMode_;
     size_t pos_ = 0;
+    int depth_ = 0;
+    static constexpr int kMaxDepth = 256;
+
+    struct DepthGuard {
+        int& d;
+        explicit DepthGuard(int& depth) : d(depth) {
+            if (++d > kMaxDepth) {
+                throw std::runtime_error("Expression nesting too deep");
+            }
+        }
+        ~DepthGuard() { --d; }
+    };
 
     const Token& peek(size_t offset = 0) const {
         if (pos_ + offset >= toks_.size()) return toks_.back();
@@ -319,6 +346,7 @@ private:
     }
 
     ExprPtr parseEquation() {
+        DepthGuard dg(depth_);
         ExprPtr lhs = parseAdd();
         if (match(TokKind::Eq)) {
             ExprPtr rhs = parseAdd();
@@ -369,6 +397,7 @@ private:
     }
 
     ExprPtr parseUnary() {
+        DepthGuard dg(depth_);
         if (match(TokKind::Plus)) return parseUnary();
         if (match(TokKind::Minus)) return neg(parseUnary());
         return parsePower();

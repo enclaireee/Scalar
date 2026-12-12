@@ -12,6 +12,7 @@ public enum BinaryOp: String, Sendable, Equatable {
     case subtract = "-"
     case multiply = "*"
     case divide = "/"
+    case modulo = "%"
     case power = "^"
     case parallel = "||"
     case polar = "@"

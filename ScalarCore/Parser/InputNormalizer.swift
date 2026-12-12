@@ -93,8 +93,14 @@ internal enum InputNormalizer {
             case "Ω", "Ω":
                 out += "Ohm"
             case "µ", "μ":
-                // If preceded by a digit, treat as micro SI prefix 'u'; otherwise 'mu'
-                if let prev = out.last, prev.isNumber {
+                // Treat as micro SI prefix 'u' if preceded by a digit OR followed by a unit symbol (e.g. "10 µF", "µH", "µΩ")
+                let nextChar: Character? = (i + 1 < chars.count) ? chars[i + 1] : nil
+                let isFollowedByUnit = nextChar.map { ch in
+                    ch == "F" || ch == "H" || ch == "V" || ch == "A" || ch == "W" ||
+                    ch == "S" || ch == "s" || ch == "m" || ch == "g" || ch == "L" ||
+                    ch == "J" || ch == "N" || ch == "P" || ch == "O" || ch == "Ω" || ch == "Ω"
+                } ?? false
+                if (out.last?.isNumber == true) || isFollowedByUnit {
                     out += "u"
                 } else {
                     out += "mu"
@@ -206,6 +212,7 @@ internal enum InputNormalizer {
             return normalizeLatex(content)
         }
 
+        var braceIsLaplaceStack: [Bool] = []
         while i < chars.count {
             let c = chars[i]
             if c == "\\" {
@@ -352,23 +359,28 @@ internal enum InputNormalizer {
                 }
             } else if c == "{" {
                 // Bare LaTeX group e.g. e^{-2t} -> e^(-2t)
-                // Only convert to parens if not preceded by L or L^-1 (handled as Laplace L{...})
+                // Only keep braces when preceded by Laplace operator L or L^-1 (not inside an existing L{...} group)
                 let trimmedOut = out.trimmingCharacters(in: .whitespaces)
-                if trimmedOut.hasSuffix("L") || trimmedOut.hasSuffix("L^-1") || trimmedOut.hasSuffix("L^(-1)") {
+                let isLaplaceOp = trimmedOut.hasSuffix("L^-1") || trimmedOut.hasSuffix("L^(-1)") ||
+                    (trimmedOut.hasSuffix("L") && {
+                        let beforeL = trimmedOut.dropLast()
+                        return beforeL.isEmpty || !(beforeL.last!.isLetter || beforeL.last!.isNumber || beforeL.last == "_")
+                    }())
+                if isLaplaceOp {
+                    braceIsLaplaceStack.append(true)
                     out.append(c)
                     i += 1
                 } else {
+                    braceIsLaplaceStack.append(false)
                     out.append("(")
                     i += 1
                 }
             } else if c == "}" {
-                // Match either } for L{...} or ) for converted {
-                let openBraces = out.filter { $0 == "{" }.count
-                let closeBraces = out.filter { $0 == "}" }.count
-                if openBraces > closeBraces {
-                    out.append("}")
+                // Match each closing brace to its corresponding opener on the stack
+                if let isLaplace = braceIsLaplaceStack.popLast() {
+                    out.append(isLaplace ? "}" : ")")
                 } else {
-                    out.append(")")
+                    out.append("}")
                 }
                 i += 1
             } else {

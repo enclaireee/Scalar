@@ -292,14 +292,16 @@ public final class UpdateManager {
         switch state {
         case .checking, .downloading:
             return
+        case .readyToInstall where !userInitiated:
+            // Don't clobber an already-downloaded update during periodic background checks
+            return
         default:
             break
         }
 
         let rawFeed = feedURLString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let feedURL = URL(string: rawFeed),
-              let scheme = feedURL.scheme?.lowercased(),
-              scheme == "https" || scheme == "http" || scheme == "file" else {
+              Self.isAllowedUpdateURL(feedURL) else {
             if userInitiated {
                 state = .error(UpdateError.invalidFeedURL(rawFeed).localizedDescription)
             }
@@ -370,59 +372,78 @@ public final class UpdateManager {
         let destURL = updatesDir.appendingPathComponent(safeFileName)
         try? FileManager.default.removeItem(at: destURL)
 
+        guard Self.isAllowedUpdateURL(release.downloadURL) else {
+            state = .error(UpdateError.invalidFeedURL(release.downloadURL.absoluteString).localizedDescription)
+            return
+        }
+
         do {
-            var request = URLRequest(url: release.downloadURL)
-            request.setValue("Scalar/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+            let downloadSession = self.session
+            let ver = self.currentVersion
+            let dlURL = release.downloadURL
+            let expectedHash = release.sha256?.trimmingCharacters(in: .whitespacesAndNewlines)
 
-            let (asyncBytes, response) = try await session.bytes(for: request)
-            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-                throw UpdateError.httpError(http.statusCode)
-            }
+            // Perform file I/O and SHA-256 verification off @MainActor so the UI never stutters
+            try await Task.detached(priority: .userInitiated) { [weak self] in
+                if dlURL.isFileURL {
+                    try FileManager.default.copyItem(at: dlURL, to: destURL)
+                } else {
+                    var request = URLRequest(url: dlURL)
+                    request.setValue("Scalar/\(ver)", forHTTPHeaderField: "User-Agent")
 
-            let expectedLength = response.expectedContentLength
-            FileManager.default.createFile(atPath: destURL.path, contents: nil)
-            let handle = try FileHandle(forWritingTo: destURL)
-            defer { try? handle.close() }
+                    let (asyncBytes, response) = try await downloadSession.bytes(for: request)
+                    if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                        throw UpdateError.httpError(http.statusCode)
+                    }
 
-            var buffer = Data()
-            buffer.reserveCapacity(65_536)
-            var downloadedBytes: Int64 = 0
-            var lastReportedProgress: Double = 0.0
+                    let expectedLength = response.expectedContentLength
+                    FileManager.default.createFile(atPath: destURL.path, contents: nil)
+                    let handle = try FileHandle(forWritingTo: destURL)
+                    defer { try? handle.close() }
 
-            for try await byte in asyncBytes {
-                buffer.append(byte)
-                if buffer.count >= 65_536 {
-                    try handle.write(contentsOf: buffer)
-                    downloadedBytes += Int64(buffer.count)
-                    buffer.removeAll(keepingCapacity: true)
+                    var buffer = Data()
+                    buffer.reserveCapacity(65_536)
+                    var downloadedBytes: Int64 = 0
+                    var lastReportedProgress: Double = 0.0
 
-                    if expectedLength > 0 {
-                        let progress = min(1.0, Double(downloadedBytes) / Double(expectedLength))
-                        if progress - lastReportedProgress >= 0.01 {
-                            lastReportedProgress = progress
-                            state = .downloading(progress: progress)
+                    for try await byte in asyncBytes {
+                        buffer.append(byte)
+                        if buffer.count >= 65_536 {
+                            try handle.write(contentsOf: buffer)
+                            downloadedBytes += Int64(buffer.count)
+                            buffer.removeAll(keepingCapacity: true)
+
+                            if expectedLength > 0 {
+                                let progress = min(1.0, Double(downloadedBytes) / Double(expectedLength))
+                                if progress - lastReportedProgress >= 0.02 {
+                                    lastReportedProgress = progress
+                                    await MainActor.run { [weak self] in
+                                        self?.state = .downloading(progress: progress)
+                                    }
+                                }
+                            }
                         }
                     }
+
+                    if !buffer.isEmpty {
+                        try handle.write(contentsOf: buffer)
+                    }
+                    try handle.synchronize()
                 }
-            }
 
-            if !buffer.isEmpty {
-                try handle.write(contentsOf: buffer)
-                downloadedBytes += Int64(buffer.count)
-            }
-
-            try handle.synchronize()
-            state = .downloading(progress: 1.0)
-
-            // Verify SHA-256 checksum if provided
-            if let expectedHash = release.sha256?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !expectedHash.isEmpty {
-                let actualHash = try Self.sha256Hex(of: destURL)
-                if actualHash.lowercased() != expectedHash.lowercased() {
-                    try? FileManager.default.removeItem(at: destURL)
-                    throw UpdateError.checksumMismatch(expected: expectedHash, actual: actualHash)
+                await MainActor.run { [weak self] in
+                    self?.state = .downloading(progress: 1.0)
                 }
-            }
+
+                // Verify SHA-256 checksum if provided
+                if let expectedHash, !expectedHash.isEmpty {
+                    let actualHash = try UpdateManager.sha256Hex(of: destURL)
+                    if actualHash.lowercased() != expectedHash.lowercased() {
+                        try? FileManager.default.removeItem(at: destURL)
+                        throw UpdateError.checksumMismatch(expected: expectedHash, actual: actualHash)
+                    }
+                }
+            }.value
 
             state = .readyToInstall(release, localURL: destURL)
         } catch {
@@ -447,13 +468,17 @@ public final class UpdateManager {
         guard targetAppURL.pathExtension.lowercased() == "app" else {
             throw UpdateError.notRunningFromAppBundle
         }
+        let targetParent = targetAppURL.deletingLastPathComponent()
+        if targetAppURL.path.contains("/AppTranslocation/") || !FileManager.default.isWritableFile(atPath: targetParent.path) {
+            throw UpdateError.launchFailed("Scalar must be in a writable Applications folder to update automatically.")
+        }
 
         let fm = FileManager.default
         let stagingDir = fm.temporaryDirectory
             .appendingPathComponent("ScalarInstall-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
 
-        // Extract archive with ditto (preserves macOS bundle metadata, symlinks, and signatures)
+        // Extract archive with ditto (drain stderr BEFORE waitUntilExit to avoid 64 KB pipe deadlock)
         let ditto = Process()
         ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
         ditto.arguments = ["-xk", localURL.path, stagingDir.path]
@@ -461,8 +486,10 @@ public final class UpdateManager {
         ditto.standardError = errPipe
         ditto.standardOutput = FileHandle.nullDevice
 
+        let errData: Data
         do {
             try ditto.run()
+            errData = errPipe.fileHandleForReading.readDataToEndOfFile()
             ditto.waitUntilExit()
         } catch {
             try? fm.removeItem(at: stagingDir)
@@ -470,7 +497,7 @@ public final class UpdateManager {
         }
 
         guard ditto.terminationStatus == 0 else {
-            let errText = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let errText = String(data: errData, encoding: .utf8) ?? ""
             try? fm.removeItem(at: stagingDir)
             throw UpdateError.extractionFailed(errText.trimmingCharacters(in: .whitespacesAndNewlines))
         }
@@ -478,6 +505,20 @@ public final class UpdateManager {
         guard let stagedAppURL = Self.locateScalarApp(in: stagingDir) else {
             try? fm.removeItem(at: stagingDir)
             throw UpdateError.invalidAppBundle("Scalar.app not found in archive.")
+        }
+
+        // Verify CFBundleIdentifier matches Scalar
+        let stagedPlistURL = stagedAppURL
+            .appendingPathComponent("Contents", isDirectory: true)
+            .appendingPathComponent("Info.plist")
+        if let plistData = try? Data(contentsOf: stagedPlistURL),
+           let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
+           let bundleID = plist["CFBundleIdentifier"] as? String {
+            let expectedID = bundle.bundleIdentifier ?? "com.scalar.app"
+            if bundleID != expectedID && bundleID != "com.scalar.app" {
+                try? fm.removeItem(at: stagingDir)
+                throw UpdateError.invalidAppBundle("Unexpected bundle identifier '\(bundleID)'.")
+            }
         }
 
         let executableURL = stagedAppURL
@@ -490,6 +531,23 @@ public final class UpdateManager {
             throw UpdateError.invalidAppBundle("Scalar.app/Contents/MacOS/Scalar executable missing.")
         }
 
+        // Verify code signature of the staged bundle (fails on tampered bundles)
+        let codesign = Process()
+        codesign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        codesign.arguments = ["--verify", "--deep", "--strict", stagedAppURL.path]
+        codesign.standardOutput = FileHandle.nullDevice
+        let csErrPipe = Pipe()
+        codesign.standardError = csErrPipe
+        if (try? codesign.run()) != nil {
+            let csErrData = csErrPipe.fileHandleForReading.readDataToEndOfFile()
+            codesign.waitUntilExit()
+            if codesign.terminationStatus != 0 {
+                let csMsg = String(data: csErrData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "signature invalid"
+                try? fm.removeItem(at: stagingDir)
+                throw UpdateError.invalidAppBundle("Code signature verification failed: \(csMsg)")
+            }
+        }
+
         let backupAppURL = targetAppURL.deletingLastPathComponent()
             .appendingPathComponent(".\(targetAppURL.lastPathComponent).bak-\(ProcessInfo.processInfo.processIdentifier)")
 
@@ -499,6 +557,7 @@ public final class UpdateManager {
         TARGET_APP="$3"
         BACKUP_APP="$4"
         STAGING_DIR="$5"
+        ARCHIVE_FILE="$6"
 
         (
             i=0
@@ -520,9 +579,16 @@ public final class UpdateManager {
             fi
 
             if mv "$NEW_APP" "$TARGET_APP"; then
-                xattr -dr com.apple.quarantine "$TARGET_APP" 2>/dev/null || true
-                rm -rf "$BACKUP_APP" "$STAGING_DIR"
-                open -n "$TARGET_APP"
+                if open -n "$TARGET_APP"; then
+                    rm -rf "$BACKUP_APP" "$STAGING_DIR" "$ARCHIVE_FILE"
+                else
+                    rm -rf "$TARGET_APP"
+                    if [ -e "$BACKUP_APP" ]; then
+                        mv "$BACKUP_APP" "$TARGET_APP" || true
+                    fi
+                    rm -rf "$STAGING_DIR"
+                    exit 1
+                fi
             else
                 if [ -e "$BACKUP_APP" ]; then
                     mv "$BACKUP_APP" "$TARGET_APP" || true
@@ -543,7 +609,8 @@ public final class UpdateManager {
             stagedAppURL.path,
             targetAppURL.path,
             backupAppURL.path,
-            stagingDir.path
+            stagingDir.path,
+            localURL.path
         ]
         launcher.standardInput = FileHandle.nullDevice
         launcher.standardOutput = FileHandle.nullDevice
@@ -606,7 +673,7 @@ public final class UpdateManager {
                 throw UpdateError.invalidFeedPayload("Invalid version '\(appcast.version)' in appcast.")
             }
             guard let downloadURL = URL(string: appcast.downloadURL),
-                  downloadURL.scheme != nil else {
+                  isAllowedUpdateURL(downloadURL) else {
                 throw UpdateError.invalidFeedPayload("Invalid downloadURL in appcast.")
             }
             let sha = appcast.sha256?
@@ -633,7 +700,7 @@ public final class UpdateManager {
 
             guard let chosenAsset = selectBestZipAsset(from: gh.assets),
                   let downloadURL = URL(string: chosenAsset.browserDownloadURL),
-                  downloadURL.scheme != nil else {
+                  isAllowedUpdateURL(downloadURL) else {
                 throw UpdateError.noCompatibleAsset
             }
 
@@ -738,30 +805,50 @@ public final class UpdateManager {
         return trimmed
     }
 
+    private nonisolated static func isAllowedUpdateURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        if scheme == "https" { return true }
+        #if DEBUG
+        if scheme == "file" { return true }
+        #endif
+        return false
+    }
+
     private nonisolated static func selectBestZipAsset(from assets: [GitHubReleasePayload.Asset]) -> GitHubReleasePayload.Asset? {
         let zipAssets = assets.filter { $0.name.lowercased().hasSuffix(".zip") }
         guard !zipAssets.isEmpty else { return nil }
 
-        // Prefer assets matching Scalar + arm64 or .app.zip
+        #if arch(arm64)
+        let hostArch = "arm64"
+        let otherArch = "x86_64"
+        #else
+        let hostArch = "x86_64"
+        let otherArch = "arm64"
+        #endif
+
+        // Prefer assets matching Scalar + host architecture or universal / .app.zip
         if let preferred = zipAssets.first(where: { asset in
             let lower = asset.name.lowercased()
-            return lower.contains("scalar") && (lower.contains("arm64") || lower.hasSuffix(".app.zip"))
+            return lower.contains("scalar") && (lower.contains(hostArch) || lower.contains("universal") || lower.hasSuffix(".app.zip"))
         }) {
             return preferred
         }
 
-        if let namedScalar = zipAssets.first(where: { $0.name.lowercased().contains("scalar") }) {
+        if let namedScalar = zipAssets.first(where: { asset in
+            let lower = asset.name.lowercased()
+            return lower.contains("scalar") && !lower.contains(otherArch)
+        }) {
             return namedScalar
         }
 
         if let archMatch = zipAssets.first(where: {
             let lower = $0.name.lowercased()
-            return lower.contains("arm64") || lower.hasSuffix(".app.zip")
+            return lower.contains(hostArch) || lower.contains("universal") || lower.hasSuffix(".app.zip")
         }) {
             return archMatch
         }
 
-        return zipAssets.first
+        return zipAssets.first(where: { !$0.name.lowercased().contains(otherArch) })
     }
 
     private nonisolated static func findSHA256SidecarURL(

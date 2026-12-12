@@ -8,7 +8,8 @@ internal enum CanonicalEmitter {
                 return formatCanonicalDouble(value)
             }
             if raw.hasPrefix("0x") || raw.hasPrefix("0X") || raw.hasPrefix("0b") || raw.hasPrefix("0B") || raw.hasPrefix("0o") || raw.hasPrefix("0O") {
-                return String(Int64(value))
+                // Preserve exact radix literal so the C++ engine parses arbitrary-precision integers safely
+                return raw
             }
             return raw
 
@@ -58,6 +59,7 @@ internal enum CanonicalEmitter {
             case .subtract: return "\(lStr) - \(rStr)"
             case .multiply: return "\(lStr)*\(rStr)"
             case .divide: return "\(lStr)/\(rStr)"
+            case .modulo: return "\(lStr) % \(rStr)"
             case .power: return "\(lStr)^\(rStr)"
             case .parallel: return "(\(lStr) || \(rStr))"
             case .equal: return "\(lStr) = \(rStr)"
@@ -96,7 +98,7 @@ internal enum CanonicalEmitter {
         case .equal: return 1
         case .add, .subtract: return 2
         case .parallel: return 3
-        case .multiply, .divide: return 4
+        case .multiply, .divide, .modulo: return 4
         case .polar: return 5
         case .power: return 6
         }
@@ -110,7 +112,10 @@ internal enum CanonicalEmitter {
             if childPrec < parentPrec {
                 return "(\(s))"
             }
-            if isRight && childPrec == parentPrec && (childOp == .subtract || childOp == .divide || childOp == .add || childOp == .multiply) {
+            if !isRight && childOp == .power && parentPrec == 6 {
+                return "(\(s))"
+            }
+            if isRight && childPrec == parentPrec && (childOp == .subtract || childOp == .divide || childOp == .modulo || childOp == .add || childOp == .multiply) {
                 if parentPrec == 2 || parentPrec == 4 {
                     return "(\(s))"
                 }
@@ -188,7 +193,7 @@ internal enum LatexEmitter {
             // Subscript formatting: R1 -> R_{1}, V_in -> V_{\text{in}}
             if let idx = name.firstIndex(of: "_") {
                 let base = String(name[..<idx])
-                let sub = String(name[name.index(after: idx)...])
+                let sub = String(name[name.index(after: idx)...]).replacingOccurrences(of: "_", with: "\\_")
                 return "\(base)_{\(sub)}"
             }
             if name.count >= 2, let first = name.first, first.isLetter, name.dropFirst().allSatisfy({ $0.isNumber }) {
@@ -228,6 +233,8 @@ internal enum LatexEmitter {
                 return "\(emit(lhs)) - \(r)"
             case .divide:
                 return "\\frac{\(emit(lhs))}{\(emit(rhs))}"
+            case .modulo:
+                return "\(emit(lhs)) \\bmod \(emit(rhs))"
             case .multiply:
                 return emitMultiply(lhs, rhs)
             case .power:

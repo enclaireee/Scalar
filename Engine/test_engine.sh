@@ -432,6 +432,64 @@ check("results that are already decimals add no second readout", r["ok"] and r["
 r, _ = rpc({"id": 1507, "op": "eval", "expr": "1/3 + 1/6"})
 check("single numbers keep their numericValue", r["ok"] and r["numericValue"] == 0.5 and r.get("numericItems") is None, r)
 
+# 16. Hardening & correctness regressions (v1.2.1)
+r, _ = rpc({"id": 1600, "op": "eval", "expr": "evalf(a)", "vars": {"a": "b", "b": "a"}})
+check("cyclic vars in evalComplexImpl do not hang", r["ok"], r)
+
+r, _ = rpc({"id": 1601, "op": "eval", "expr": "(" * 400 + "1" + ")" * 400})
+check("deeply nested parens return error instead of segfault", (not r["ok"]) and "deep" in r.get("error", "").lower(), r)
+
+r, _ = rpc({"id": 1602, "op": "eval", "expr": "sum(k, k, -5000000000000000000, 5000000000000000000)"})
+check("huge sum range does not signed-overflow or hang", r["ok"] and "sum(" in r["exact"], r)
+
+r, _ = rpc({"id": 1603, "op": "eval", "expr": "[[2,0],[0,2]]^1000000000000"})
+check("unbounded matrix exponent returns range error", not r["ok"], r)
+
+r, _ = rpc({"id": 1604, "op": "eval", "expr": "1e-500"})
+check("decimal underflow 1e-500 evaluates cleanly to 0", r["ok"] and r["numericValue"] == 0.0, r)
+
+r, _ = rpc({"id": 1605, "op": "eval", "expr": "1e-19 + 1e-19"})
+check("tiny engineering values 1e-19 + 1e-19 are not zeroed", r["ok"] and abs(r["numericValue"] - 2e-19) < 1e-25, r)
+
+r, _ = rpc({"id": 1606, "op": "eval", "expr": "1f"})
+check("femto literal 1f keeps non-zero numeric readout", r["ok"] and r["numeric"] != "0" and abs(r["numericValue"] - 1e-15) < 1e-22, r)
+
+r, _ = rpc({"id": 1607, "op": "eval", "expr": "sqrt(2)^2"})
+check("sqrt(2)^2 simplifies to 2", r["ok"] and r["exact"] == "2", r)
+
+r, _ = rpc({"id": 1608, "op": "eval", "expr": "limit((sin(x)+1)/x, x, 0)"})
+check("L'Hopital does not mis-evaluate non-0/0 limit (sin(x)+1)/x", r["ok"] and r["exact"] != "1", r)
+
+r, _ = rpc({"id": 1609, "op": "eval", "expr": "ilaplace(1/(s^2+1)^2, s, t)"})
+check("ilaplace repeated quadratic 1/(s^2+1)^2 is non-zero with sin & cos", r["ok"] and r["exact"] != "0" and "sin(" in r["exact"] and "cos(" in r["exact"], r)
+
+r, _ = rpc({"id": 1610, "op": "eval", "expr": "ilaplace(s/(s+1), s, t)"})
+check("ilaplace improper rational s/(s+1) includes dirac(t)", r["ok"] and "dirac(t)" in r["exact"], r)
+
+r, _ = rpc({"id": 1611, "op": "eval", "expr": "int(1/x^2, x, -1, 1)"})
+check("definite integral rejects interior pole 1/x^2 on [-1,1]", not r["ok"], r)
+
+r, _ = rpc({"id": 1612, "op": "eval", "expr": "int(sqrt(x), x, -4, 0)"})
+check("definite integral over complex domain does not return 0", r["ok"] and r["exact"] != "0", r)
+
+r, _ = rpc({"id": 1613, "op": "eval", "expr": "solve([x + j*y = 1 + 2*j, x - y = 0], [x, y])"})
+items = r.get("numericItems") or []
+check("complex linear system solves accurately",
+      r["ok"] and len(items) == 2 and abs(items[0]["re"] - 1.5) < 1e-6 and abs(items[0]["im"] - 0.5) < 1e-6, r)
+
+r, _ = rpc({"id": 1614, "op": "eval", "expr": "solve([2*x + y = 5, x - y = 1], [x, y])", "vars": {"x": "100"}})
+check("solve([eqs],[vars]) shields bound vars from ctx.vars", r["ok"] and "x = 2" in r["exact"] and "y = 1" in r["exact"], r)
+
+r, _ = rpc({"id": 1615, "op": "inspect", "expr": "1/s^2"})
+stab = [it["exact"] for it in r.get("items", []) if it["label"] == "Stability"]
+check("repeated jw-axis pole 1/s^2 is classified Unstable", r["ok"] and stab == ["Unstable"], r)
+
+r, _ = rpc({"id": 1616, "op": "eval", "expr": "parallel(0, 0)"})
+check("parallel(0, 0) evaluates cleanly to 0", r["ok"] and r["exact"] == "0", r)
+
+r, _ = rpc({"id": 1617, "op": "eval", "expr": "diff(sin(x), x)", "angleMode": "deg"})
+check("diff(sin(x), x) in deg mode includes pi/180", r["ok"] and "pi" in r["exact"] and "180" in r["exact"], r)
+
 # Measure RSS of running process
 rss_kb = int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(proc.pid)], text=True).strip())
 rss_mb = rss_kb / 1024.0

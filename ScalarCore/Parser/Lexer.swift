@@ -8,6 +8,7 @@ internal enum TokenKind: Equatable, Sendable {
     case minus
     case star
     case slash
+    case percent         // %
     case caret
     case parallel        // || or //
     case at              // @ (polar angle)
@@ -39,7 +40,8 @@ internal enum Lexer {
         "k": 1e3,
         "M": 1e6,
         "G": 1e9,
-        "T": 1e12
+        "T": 1e12,
+        "P": 1e15
     ]
 
     static let knownFunctions: Set<String> = [
@@ -186,7 +188,10 @@ internal enum Lexer {
                     while wEnd < chars.count && (chars[wEnd].isLetter) { wEnd += 1 }
                     let word = String(chars[i..<wEnd])
 
-                    if word.count == 1, let ch = word.first, let mult = siMultipliers[ch] {
+                    if word.count == 1,
+                       let ch = word.first,
+                       let mult = siMultipliers[ch],
+                       !options.knownVariables.contains(word) {
                         // Single SI prefix letter directly attached to number: 4.7k, 100n, 22p, 10u, 2.4G, 50m
                         siPrefix = word
                         finalVal = baseVal * mult
@@ -295,6 +300,7 @@ internal enum Lexer {
             case "-": tokens.append(Token(kind: .minus, precededBySpace: sawSpace))
             case "*": tokens.append(Token(kind: .star, precededBySpace: sawSpace))
             case "/": tokens.append(Token(kind: .slash, precededBySpace: sawSpace))
+            case "%": tokens.append(Token(kind: .percent, precededBySpace: sawSpace))
             case "^": tokens.append(Token(kind: .caret, precededBySpace: sawSpace))
             case "@": tokens.append(Token(kind: .at, precededBySpace: sawSpace))
             case "=": tokens.append(Token(kind: .equal, precededBySpace: sawSpace))

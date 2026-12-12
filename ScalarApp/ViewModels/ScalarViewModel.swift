@@ -134,6 +134,10 @@ final class ScalarViewModel {
         )
     }
 
+    var settingsObservationKey: String {
+        "\(settings.angleMode.rawValue)|\(settings.imagUnit.rawValue)|\(settings.numberFormat.rawValue)|\(settings.decimalPrecision)|\(settings.enableSIPrefixes)|\(settings.enableParallelOp)|\(settings.allowDoubleSlashParallel)|\(settings.autoNumericFallback)|\(settings.evalTimeoutSeconds)"
+    }
+
     // MARK: - Quick Mode Live Evaluation
 
     func onQuickInputChanged() {
@@ -590,10 +594,9 @@ final class ScalarViewModel {
     }
 
     func shutdownEngine() {
-        Task { [engine, analysisEngine] in
-            await engine.terminate()
-            await analysisEngine.terminate()
-        }
+        scratchpadStore.flush()
+        engine.terminateSync()
+        analysisEngine.terminateSync()
     }
 }
 
@@ -822,7 +825,7 @@ final class WorkbenchViewModel {
         return sheet
     }
 
-    func deleteSheet(id: UUID) {
+    func deleteSheet(id: UUID, announce: Bool = true) {
         guard let closedIndex = scratchpadStore.sheets.firstIndex(where: { $0.id == id }) else { return }
         let closedSheet = scratchpadStore.sheets[closedIndex]
         let wasOnlySheet = scratchpadStore.sheets.count == 1
@@ -832,7 +835,9 @@ final class WorkbenchViewModel {
         registerUndo("Close Sheet") { vm in
             vm.restoreClosedSheet(closedSheet, at: closedIndex, placeholderID: placeholderID)
         }
-        showToast("Closed “\(closedSheet.title)” · ⌘Z to Undo", seconds: 3)
+        if announce {
+            showToast("Closed “\(closedSheet.title)” · ⌘Z to Undo", seconds: 3)
+        }
         if wasActive {
             activeSheetID = scratchpadStore.sheets.first?.id
             selectedLineID = nil
@@ -860,7 +865,7 @@ final class WorkbenchViewModel {
             selectSheet(id: sheet.id)
         }
         registerUndo("Close Sheet") { vm in
-            vm.deleteSheet(id: sheet.id)
+            vm.deleteSheet(id: sheet.id, announce: false)
         }
     }
 
@@ -868,7 +873,7 @@ final class WorkbenchViewModel {
         scratchpadStore.renameSheet(id: id, title: title)
     }
 
-    func clearActiveSheet() {
+    func clearActiveSheet(announce: Bool = true) {
         guard let sheet = activeSheet else { return }
         let previousLines = sheet.lines
         registerUndo("Clear Sheet") { vm in
@@ -890,7 +895,9 @@ final class WorkbenchViewModel {
         activePlotPayload = nil
         activePlotError = nil
         resetCustomRanges()
-        showToast("Cleared Sheet · ⌘Z to Undo", seconds: 3)
+        if announce {
+            showToast("Cleared Sheet · ⌘Z to Undo", seconds: 3)
+        }
     }
 
     private func restoreClearedSheet(sheetID: UUID, lines: [ScratchpadLine]) {
@@ -900,7 +907,7 @@ final class WorkbenchViewModel {
         selectedLineID = lines.first?.id
         evaluateActiveSheet()
         registerUndo("Clear Sheet") { vm in
-            vm.clearActiveSheet()
+            vm.clearActiveSheet(announce: false)
         }
     }
 
@@ -994,7 +1001,7 @@ final class WorkbenchViewModel {
         requestedFocusLineID = line.id
         evaluateActiveSheet()
         registerUndo("Delete Line") { vm in
-            _ = vm.deleteLine(id: line.id)
+            _ = vm.deleteLine(id: line.id, announce: false)
         }
     }
 
@@ -1577,8 +1584,10 @@ final class WorkbenchViewModel {
             return
         }
 
-        // Load Inspector (always when visible, or eagerly on selection)
-        loadInspector(for: target.expr, vars: target.vars, funcs: target.funcs)
+        // Load Inspector only when the Inspector pane is visible so hidden analysis never contends with plotting
+        if showInspector {
+            loadInspector(for: target.expr, vars: target.vars, funcs: target.funcs)
+        }
 
         // A line with nothing to plot (`R = 4.7k`) keeps the plot of the last line that had one,
         // redrawn with the sheet's current values, so editing a component updates its curve
@@ -2324,10 +2333,12 @@ final class WorkbenchViewModel {
 
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.setData(pngData, forType: .png)
-        if let image = NSImage(data: pngData) {
-            pb.writeObjects([image])
+        let item = NSPasteboardItem()
+        item.setData(pngData, forType: .png)
+        if let image = NSImage(data: pngData), let tiff = image.tiffRepresentation {
+            item.setData(tiff, forType: .tiff)
         }
+        pb.writeObjects([item])
         showToast("Copied Plot PNG")
     }
 

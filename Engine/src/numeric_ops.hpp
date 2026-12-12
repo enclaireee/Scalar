@@ -112,7 +112,14 @@ inline void applyFunc2(int id, std::complex<double> a, std::complex<double> b, d
         case F2::Atan2: out = {std::atan2(a.real(), b.real()) * radToDeg, 0.0}; return;
         case F2::LogBase: out = std::log(a) / std::log(b); return;
         case F2::Mod: out = {std::fmod(a.real(), b.real()), 0.0}; return;
-        case F2::Parallel: out = (a * b) / (a + b); return;
+        case F2::Parallel: {
+            double ma = std::abs(a), mb = std::abs(b);
+            if (ma == 0.0 || mb == 0.0) { out = {0.0, 0.0}; return; }
+            double scale = std::max(ma, mb);
+            std::complex<double> sa = a / scale, sb = b / scale;
+            out = scale * (sa * sb) / (sa + sb);
+            return;
+        }
         case F2::Polar: out = std::polar(a.real(), b.real() * degToRad); return;
         case F2::Min: out = {std::min(a.real(), b.real()), 0.0}; return;
         case F2::Max: out = {std::max(a.real(), b.real()), 0.0}; return;

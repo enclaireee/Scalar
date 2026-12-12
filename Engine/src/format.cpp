@@ -12,7 +12,7 @@ std::string formatDouble(double v, int precision) {
         if (std::isnan(v)) return "NaN";
         return v > 0 ? "inf" : "-inf";
     }
-    if (std::abs(v) < 1e-14) v = 0.0;
+    if (v == 0.0) v = 0.0; // fold -0.0 without erasing tiny engineering values (e.g. 1f = 1e-15)
     if (precision < 1) precision = 1;
     if (precision > 15) precision = 15;
     std::ostringstream oss;
@@ -24,8 +24,12 @@ std::string formatDouble(double v, int precision) {
 
 std::string formatComplexNumeric(std::complex<double> z, const std::string& imagUnit, int precision) {
     double re = z.real(), im = z.imag();
-    if (std::abs(re) < 1e-13) re = 0.0;
-    if (std::abs(im) < 1e-13) im = 0.0;
+    if (std::isnan(re) || std::isnan(im)) return "NaN";
+    double scale = std::max(std::abs(re), std::abs(im));
+    if (scale > 0.0) {
+        if (std::abs(re) < 1e-13 * scale) re = 0.0;
+        if (std::abs(im) < 1e-13 * scale) im = 0.0;
+    }
     if (im == 0.0) return formatDouble(re, precision);
     std::string imAbs = formatDouble(std::abs(im), precision);
     std::string imStr = (imAbs == "1") ? imagUnit : (imAbs + imagUnit);

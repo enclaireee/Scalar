@@ -198,24 +198,34 @@ public struct ScratchpadSheet: Identifiable, Codable, Sendable, Equatable {
                 continue
             }
 
-            let parsed = MathParser.parse(trimmed, options: parserOpts)
+            let parts = ScratchpadLineParts.split(trimmed)
+            let exprText = parts.expression
+            if exprText.isEmpty { continue }
+
+            let parsed = MathParser.parse(exprText, options: parserOpts)
             let lhsLatex = parsed.interpretedLatex.isEmpty
-                ? "\\texttt{\(Self.escapeLatexText(trimmed))}"
+                ? "\\texttt{\(Self.escapeLatexText(exprText))}"
                 : parsed.interpretedLatex
+            let noteSuffix: String
+            if let note = parts.note, !note.isEmpty {
+                noteSuffix = " \\quad \\text{\(Self.escapeLatexText(note))}"
+            } else {
+                noteSuffix = ""
+            }
 
             if let resLatex = line.lastLatex?.trimmingCharacters(in: .whitespacesAndNewlines), !resLatex.isEmpty {
                 if resLatex == lhsLatex || parsed.functionAssignment?.params != nil {
-                    out.append("\\[ \(resLatex) \\]")
+                    out.append("\\[ \(resLatex)\(noteSuffix) \\]")
                 } else if let numeric = line.lastNumeric?.trimmingCharacters(in: .whitespacesAndNewlines),
                           !numeric.isEmpty,
                           let exact = line.lastExact?.trimmingCharacters(in: .whitespacesAndNewlines),
                           numeric != exact {
-                    out.append("\\[ \(lhsLatex) = \(resLatex) \\approx \\text{\(Self.escapeLatexText(numeric))} \\]")
+                    out.append("\\[ \(lhsLatex) = \(resLatex) \\approx \\text{\(Self.escapeLatexText(numeric))}\(noteSuffix) \\]")
                 } else {
-                    out.append("\\[ \(lhsLatex) = \(resLatex) \\]")
+                    out.append("\\[ \(lhsLatex) = \(resLatex)\(noteSuffix) \\]")
                 }
             } else {
-                out.append("\\[ \(lhsLatex) \\]")
+                out.append("\\[ \(lhsLatex)\(noteSuffix) \\]")
             }
         }
         return out.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
@@ -227,6 +237,8 @@ public struct ScratchpadSheet: Identifiable, Codable, Sendable, Equatable {
             .replacingOccurrences(of: "{", with: "\\{")
             .replacingOccurrences(of: "}", with: "\\}")
             .replacingOccurrences(of: "_", with: "\\_")
+            .replacingOccurrences(of: "^", with: "\\textasciicircum{}")
+            .replacingOccurrences(of: "~", with: "\\textasciitilde{}")
             .replacingOccurrences(of: "%", with: "\\%")
             .replacingOccurrences(of: "&", with: "\\&")
             .replacingOccurrences(of: "#", with: "\\#")
@@ -468,6 +480,10 @@ public final class ScratchpadStore {
             } else if i < existing.count {
                 var line = existing[i]
                 line.input = lineText
+                line.lastExact = nil
+                line.lastLatex = nil
+                line.lastNumeric = nil
+                line.lastError = nil
                 updated.append(line)
             } else {
                 updated.append(ScratchpadLine(input: lineText))
@@ -484,6 +500,13 @@ public final class ScratchpadStore {
             try? await Task.sleep(for: .milliseconds(delayMilliseconds))
             guard !Task.isCancelled else { return }
             self?.save()
+        }
+    }
+
+    /// Flushes any pending debounced save immediately (safe to call on app termination).
+    public func flush() {
+        if saveTask != nil {
+            save()
         }
     }
 
@@ -515,6 +538,11 @@ public final class ScratchpadStore {
                 self.activeSheetID = first.id
             }
         } catch {
+            // Preserve unreadable file as a backup instead of silently destroying user data
+            let stamp = Int(Date().timeIntervalSince1970)
+            let backupURL = storageURL.deletingPathExtension()
+                .appendingPathExtension("corrupt-\(stamp).json")
+            try? FileManager.default.copyItem(at: storageURL, to: backupURL)
             self.sheets = []
         }
     }

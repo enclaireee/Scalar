@@ -203,6 +203,11 @@ struct QuickModeView: View {
                 isInputFocused = true
             }
         }
+        .onChange(of: vm.settingsObservationKey) { _, _ in
+            if hasInput {
+                vm.onQuickInputChanged()
+            }
+        }
         .onKeyPress(.escape) {
             onDismiss()
             return .handled
@@ -484,21 +489,8 @@ struct QuickModeView: View {
     private var airyBottomStrip: some View {
         ScalarGlassContainer(spacing: 8) {
             HStack(alignment: .center, spacing: 8) {
-                // Left: subtle copy/save toast OR up to 3 contextual Liquid Glass pills
-                if let toast = vm.toastMessage {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(ScalarBrand.accentText)
-                        Text(toast)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.primary.opacity(0.9))
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: Self.stripControlHeight)
-                    .scalarGlassCapsule(interactive: false)
-                    .transition(.opacity)
-                } else {
+                // Left: up to 3 contextual Liquid Glass pills (kept mounted so ⌘1–⌘3 stay active while toast is shown)
+                ZStack(alignment: .leading) {
                     HStack(spacing: 8) {
                         // ⌘1–⌘3 follow the pills' positions on screen, left to right.
                         ForEach(Array(contextualPills.enumerated()), id: \.element.id) { position, pill in
@@ -554,6 +546,23 @@ struct QuickModeView: View {
                                 .help("\(action.title) (⌘\(shortcutNumber))")
                             }
                         }
+                    }
+                    .opacity(vm.toastMessage == nil ? 1 : 0)
+                    .allowsHitTesting(vm.toastMessage == nil)
+
+                    if let toast = vm.toastMessage {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(ScalarBrand.accentText)
+                            Text(toast)
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(.primary.opacity(0.9))
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(height: Self.stripControlHeight)
+                        .scalarGlassCapsule(interactive: false)
+                        .transition(.opacity)
                     }
                 }
 

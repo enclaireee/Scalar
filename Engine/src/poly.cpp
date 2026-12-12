@@ -1,9 +1,11 @@
 #include "poly.hpp"
+#include "cancel.hpp"
 #include "simplify.hpp"
 
 #include <Eigen/Dense>
 #include <Eigen/Eigenvalues>
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <numeric>
 
@@ -274,7 +276,7 @@ bool exprToRatFuncQ(const ExprPtr& e, const std::string& var, PolyQ& num, PolyQ&
         case ExprKind::Pow: {
             if (!e->args[1]->isInteger() || !e->args[1]->rat.get_num().fits_slong_p()) return false;
             long exp = e->args[1]->rat.get_num().get_si();
-            if (std::abs(exp) > 32) return false;
+            if (exp == LONG_MIN || exp > 32 || exp < -32) return false;
             PolyQ bn, bd;
             if (!exprToRatFuncQ(e->args[0], var, bn, bd)) return false;
             if (exp < 0) {
@@ -428,13 +430,14 @@ ExprPtr polyQToExpr(const PolyQ& p, const std::string& var) {
 // --- Factoring over Q ---
 
 static std::vector<long> divisorsOf(long n) {
+    if (n == LONG_MIN) return {1};
     n = std::abs(n);
     if (n == 0) return {1};
     std::vector<long> divs;
-    for (long d = 1; d * d <= n; ++d) {
+    for (long d = 1; d <= n / d; ++d) {
         if (n % d == 0) {
             divs.push_back(d);
-            if (d * d != n) divs.push_back(n / d);
+            if (d != n / d) divs.push_back(n / d);
         }
     }
     std::sort(divs.begin(), divs.end());
@@ -488,14 +491,18 @@ ExprPtr factorPolyQ(const PolyQ& orig, const std::string& var) {
         prim = prim * mpq_class(lcmD);
         // Check if leading & constant fit in long
         if (!prim.c[0].get_num().fits_slong_p() || !prim.leading().get_num().fits_slong_p()) break;
-        long a0 = std::abs(prim.c[0].get_num().get_si());
-        long an = std::abs(prim.leading().get_num().get_si());
+        long a0Raw = prim.c[0].get_num().get_si();
+        long anRaw = prim.leading().get_num().get_si();
+        if (a0Raw == LONG_MIN || anRaw == LONG_MIN) break;
+        long a0 = std::abs(a0Raw);
+        long an = std::abs(anRaw);
         if (a0 > 100000 || an > 100000) break;
 
         auto pDivs = divisorsOf(a0);
         auto qDivs = divisorsOf(an);
 
         for (long qd : qDivs) {
+            checkCancel();
             for (long pd : pDivs) {
                 if (std::gcd(pd, qd) != 1) continue;
                 for (int sign : {1, -1}) {
@@ -602,9 +609,9 @@ std::vector<std::complex<double>> polyRootsD(const PolyD& orig) {
         roots.push_back(r);
     }
 
-    // Sort roots cleanly: real part desc, then imag part desc
+    // Sort roots with a strict weak ordering: real part desc, then imag part desc
     std::sort(roots.begin(), roots.end(), [](const auto& a, const auto& b) {
-        if (std::abs(a.real() - b.real()) > 1e-8) return a.real() > b.real();
+        if (a.real() != b.real()) return a.real() > b.real();
         return a.imag() > b.imag();
     });
     return roots;
@@ -623,7 +630,9 @@ static void divmodD(const PolyD& a, const PolyD& b, PolyD& q, PolyD& r) {
     r = a;
     r.trim();
     int db = b.degree();
+    if (db < 0) return;
     double lb = b.c[db];
+    if (lb == 0.0) return;
     while (!r.isZero() && r.degree() >= db) {
         int shift = r.degree() - db;
         double fac = r.c.back() / lb;
@@ -636,11 +645,12 @@ static void divmodD(const PolyD& a, const PolyD& b, PolyD& q, PolyD& r) {
 }
 
 static ExprPtr doubleToCleanExpr(double v) {
+    if (!std::isfinite(v)) return Expr::makeReal(v);
     if (std::abs(v) < 1e-10) return Expr::makeInt(0);
     // Check if close to a small rational p/q (q <= 1000)
     for (long q = 1; q <= 1000; ++q) {
         double p = std::round(v * q);
-        if (std::abs(v - p / q) < 1e-9 * std::max(1.0, std::abs(v))) {
+        if (std::abs(p) <= 1e15 && std::abs(v - p / q) < 1e-9 * std::max(1.0, std::abs(v))) {
             return Expr::makeRat(static_cast<long>(p), q);
         }
     }

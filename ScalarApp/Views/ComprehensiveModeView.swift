@@ -33,7 +33,6 @@ struct ComprehensiveModeView: View {
     @State private var plotPaneHeight: CGFloat = 264
     @State private var plotResizeStartHeight: CGFloat? = nil
     @State private var isHoveringPlotDivider: Bool = false
-    @State private var resizeCursorPushed: Bool = false
 
     // Popover states
     @State private var showRangePopover: Bool = false
@@ -1605,18 +1604,15 @@ struct ComprehensiveModeView: View {
         .contentShape(Rectangle())
         .onHover { hovering in
             isHoveringPlotDivider = hovering
-            if hovering && !resizeCursorPushed {
-                NSCursor.resizeUpDown.push()
-                resizeCursorPushed = true
-            } else if !hovering && resizeCursorPushed {
-                NSCursor.pop()
-                resizeCursorPushed = false
+            if hovering {
+                NSCursor.resizeUpDown.set()
+            } else if plotResizeStartHeight == nil {
+                NSCursor.arrow.set()
             }
         }
         .onDisappear {
-            if resizeCursorPushed {
-                NSCursor.pop()
-                resizeCursorPushed = false
+            if isHoveringPlotDivider || plotResizeStartHeight != nil {
+                NSCursor.arrow.set()
             }
             isHoveringPlotDivider = false
             plotResizeStartHeight = nil
@@ -1634,6 +1630,9 @@ struct ComprehensiveModeView: View {
                 }
                 .onEnded { _ in
                     plotResizeStartHeight = nil
+                    if !isHoveringPlotDivider {
+                        NSCursor.arrow.set()
+                    }
                 }
         )
     }
@@ -1844,12 +1843,12 @@ struct ComprehensiveModeView: View {
                 Spacer(minLength: ScalarSpace.s)
 
                 Button("Apply") {
-                    if let lo = Double(rangeMinText.trimmingCharacters(in: .whitespaces)),
-                       let hi = Double(rangeMaxText.trimmingCharacters(in: .whitespaces)) {
+                    if let lo = Self.parseRangeNumber(rangeMinText),
+                       let hi = Self.parseRangeNumber(rangeMaxText) {
                         vm.applyCustomPlotRange(minVal: lo, maxVal: hi)
                         showRangePopover = false
                     } else {
-                        vm.showToast("Enter two numbers for the range")
+                        vm.showToast("Enter two numbers for the range (e.g. 10, 100k, 1M)")
                     }
                 }
                 .buttonStyle(ScalarProminentButtonStyle(size: .small))
@@ -1857,6 +1856,26 @@ struct ComprehensiveModeView: View {
             }
         }
         .padding(ScalarSpace.l)
+    }
+
+    /// Parses plain numbers, scientific notation (`1e6`), and SI-prefixed values (`10k`, `100n`, `1M`, `2.4G`).
+    private static func parseRangeNumber(_ raw: String) -> Double? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let direct = Double(trimmed), direct.isFinite {
+            return direct
+        }
+        let multipliers: [Character: Double] = [
+            "f": 1e-15, "p": 1e-12, "n": 1e-9, "u": 1e-6, "µ": 1e-6, "μ": 1e-6,
+            "m": 1e-3, "k": 1e3, "K": 1e3, "M": 1e6, "G": 1e9, "T": 1e12, "P": 1e15
+        ]
+        if let last = trimmed.last, let mult = multipliers[last] {
+            let numPart = String(trimmed.dropLast()).trimmingCharacters(in: .whitespaces)
+            if let base = Double(numPart), base.isFinite {
+                return base * mult
+            }
+        }
+        return nil
     }
 
     // MARK: - Collapsible Searchable History Drawer (Uniform 44pt Header)

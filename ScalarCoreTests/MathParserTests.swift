@@ -363,4 +363,64 @@ struct MathParserTests {
         let avgMs = totalMs / Double(iterations * inputs.count)
         #expect(avgMs < 0.2, "Average parse time \(avgMs) ms exceeded 0.2 ms budget")
     }
+
+    @Test("Unit conversion case sensitivity, inches-to-cm, F-to-K, modulo, 64-bit hex, and nesting regressions")
+    func testHardeningRegressions() {
+        // Case-sensitive MW vs mW, MPa vs mPa, MHz vs mHz
+        let mwToKw = parser.parse("10 MW to kW")
+        #expect(mwToKw.intent == .convert)
+        #expect(mwToKw.canonicalExpr == "(10)*1000")
+
+        let milliToKw = parser.parse("10 mW to kW")
+        #expect(milliToKw.intent == .convert)
+        #expect(milliToKw.canonicalExpr == "(10)*1e-06")
+
+        let mwToDbm = parser.parse("1 MW to dBm")
+        #expect(mwToDbm.intent == .convert)
+        #expect(mwToDbm.canonicalExpr == "10*log10(1) + 90")
+
+        let mPaToPa = parser.parse("1 mPa to Pa")
+        #expect(mPaToPa.intent == .convert)
+        #expect(mPaToPa.canonicalExpr == "(1)*0.001")
+
+        let mHzToHz = parser.parse("1 mHz to Hz")
+        #expect(mHzToHz.intent == .convert)
+        #expect(mHzToHz.canonicalExpr == "(1)*0.001")
+
+        // "10 in to cm" must split on " to ", not " in "
+        let inToCm = parser.parse("10 in to cm")
+        #expect(inToCm.intent == .convert)
+        #expect(inToCm.conversionTarget == "cm")
+        #expect(inToCm.canonicalExpr == "(10)*2.54")
+
+        // F <-> K temperature conversion
+        let fToK = parser.parse("32 F to K")
+        #expect(fToK.intent == .convert)
+        #expect(fToK.canonicalExpr == "((32) - 32)*5/9 + 273.15")
+
+        // Modulo operator % preserved instead of dropped
+        #expect(parser.parse("10 % 3").canonicalExpr == "10 % 3")
+
+        // 64-bit unsigned hex literal does not trap
+        #expect(parser.parse("0xFFFFFFFFFFFFFFFF").canonicalExpr == "0xFFFFFFFFFFFFFFFF")
+
+        // Left-nested powers keep parentheses
+        #expect(parser.parse("(a^b)^c").canonicalExpr == "(a^b)^c")
+
+        // Function-call commands inside larger expressions aren't swallowed
+        #expect(parser.parse("factor(x^2 - 1) + 1").canonicalExpr == "factor(x^2 - 1) + 1")
+
+        // Nested braces in Laplace L{e^{-2t}}
+        #expect(parser.parse("L{e^{-2t}}").canonicalExpr == "laplace(e^(-2*t), t, s)")
+
+        // Spaced micro prefix "10 µF"
+        let microCap = parser.parse("10 µF")
+        #expect(microCap.canonicalExpr == "1e-05")
+
+        // Known variable shadows attached SI prefix, and y(y+1) is implicit multiplication
+        let optsWithK = ParserOptions(knownVariables: ["k", "R1"])
+        #expect(parser.parse("2k", options: optsWithK).canonicalExpr == "2*k")
+        #expect(parser.parse("R1(R2 + R3)", options: optsWithK).canonicalExpr == "R1*(R2 + R3)")
+        #expect(parser.parse("y(y + 1)").canonicalExpr == "y*(y + 1)")
+    }
 }

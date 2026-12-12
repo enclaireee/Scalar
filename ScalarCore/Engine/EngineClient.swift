@@ -1,4 +1,6 @@
+import Darwin
 import Foundation
+import os
 
 public actor EngineClient {
     private let explicitExecutableURL: URL?
@@ -6,8 +8,11 @@ public actor EngineClient {
     private var idleSleepMinutes: Int
 
     private var process: Process?
+    private let activePid = OSAllocatedUnfairLock<pid_t>(initialState: 0)
     private var stdinHandle: FileHandle?
     private var stdoutHandle: FileHandle?
+    private var stderrHandle: FileHandle?
+    private let stderrTail = OSAllocatedUnfairLock<Data>(initialState: Data())
     private var lineBuffer = Data()
     /// Incremented for every spawned worker so late output/termination events from a worker that
     /// was already replaced are ignored instead of corrupting the new worker's stream.
@@ -17,6 +22,7 @@ public actor EngineClient {
 
     private var nextRequestId: Int = 1
     private var pending: [Int: CheckedContinuation<Data, Error>] = [:]
+    private var timeoutTasks: [Int: Task<Void, Never>] = [:]
     private var activeEvalRequestId: Int?
     private var idleTask: Task<Void, Never>?
 
@@ -35,9 +41,35 @@ public actor EngineClient {
 
     deinit {
         idleTask?.cancel()
-        if let proc = process, proc.isRunning {
-            proc.terminate()
+        stdoutReaderTask?.cancel()
+        stdoutContinuation?.finish()
+        stdoutHandle?.readabilityHandler = nil
+        stderrHandle?.readabilityHandler = nil
+        for task in timeoutTasks.values {
+            task.cancel()
         }
+        terminateProcessSync()
+    }
+
+    /// Synchronously terminates any running worker subprocess (safe to call from `applicationWillTerminate`).
+    public nonisolated func terminateSync() {
+        terminateProcessSync()
+    }
+
+    private nonisolated func terminateProcessSync() {
+        let pid = activePid.withLock { current -> pid_t in
+            let p = current
+            current = 0
+            return p
+        }
+        guard pid > 0 else { return }
+        _ = Darwin.kill(pid, SIGTERM)
+        // Brief synchronous wait, then escalate to SIGKILL so no orphan survives app exit
+        for _ in 0..<10 {
+            if Darwin.kill(pid, 0) != 0 { return }
+            usleep(10_000)
+        }
+        _ = Darwin.kill(pid, SIGKILL)
     }
 
     public var isRunning: Bool {
@@ -225,14 +257,20 @@ public actor EngineClient {
             try await withCheckedThrowingContinuation { continuation in
                 pending[id] = continuation
 
-                // Schedule timeout guard
-                Task { [weak self] in
+                // Schedule tracked timeout guard so it is cancelled immediately when a reply arrives
+                timeoutTasks[id] = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(timeout))
+                    guard !Task.isCancelled else { return }
                     await self?.handleTimeout(for: id, timeoutSeconds: timeout)
                 }
 
+                guard let stdinHandle else {
+                    failRequest(id: id, error: EngineError.processFailed("Engine stdin unavailable"))
+                    killWorker(failRemainingWith: EngineError.processFailed("Broken pipe"))
+                    return
+                }
                 do {
-                    try stdinHandle?.write(contentsOf: jsonData)
+                    try stdinHandle.write(contentsOf: jsonData)
                 } catch {
                     failRequest(id: id, error: EngineError.processFailed(error.localizedDescription))
                     killWorker(failRemainingWith: EngineError.processFailed("Broken pipe"))
@@ -242,10 +280,6 @@ public actor EngineClient {
             // The awaiting task was cancelled (superseded inspector/plot/sheet pass): stop the
             // engine's work on this request too instead of letting it finish unseen.
             Task { await self.cancelPending(id: id) }
-        }
-
-        if pending.isEmpty {
-            scheduleIdleSleep()
         }
 
         do {
@@ -269,6 +303,7 @@ public actor EngineClient {
     }
 
     private func handleTimeout(for id: Int, timeoutSeconds: Double) {
+        timeoutTasks.removeValue(forKey: id)
         guard pending[id] != nil else { return }
         failRequest(id: id, error: EngineError.timeout(timeoutSeconds))
         // Kill hung worker so next request respawns fresh
@@ -276,6 +311,7 @@ public actor EngineClient {
     }
 
     private func failRequest(id: Int, error: Error) {
+        timeoutTasks.removeValue(forKey: id)?.cancel()
         if let cont = pending.removeValue(forKey: id) {
             cont.resume(throwing: error)
         }
@@ -293,12 +329,32 @@ public actor EngineClient {
         let inPipe = Pipe()
         let outPipe = Pipe()
         let errPipe = Pipe()
+        // Prevent SIGPIPE from killing the host app if the worker exits mid-write
+        _ = fcntl(inPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         proc.standardInput = inPipe
         proc.standardOutput = outPipe
         proc.standardError = errPipe
 
         workerGeneration &+= 1
         let generation = workerGeneration
+
+        // Drain stderr into a bounded 4 KB ring buffer so the child can never deadlock on a full pipe
+        stderrTail.withLock { $0.removeAll(keepingCapacity: false) }
+        let errHandle = errPipe.fileHandleForReading
+        let tailLock = self.stderrTail
+        errHandle.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+            } else {
+                tailLock.withLock { buf in
+                    buf.append(chunk)
+                    if buf.count > 4096 {
+                        buf.removeFirst(buf.count - 4096)
+                    }
+                }
+            }
+        }
 
         // Deliver stdout chunks through one AsyncStream consumed by a single task, so chunks reach
         // the actor in the order they were read. (One `Task {}` per chunk gives no ordering
@@ -324,13 +380,16 @@ public actor EngineClient {
             try proc.run()
         } catch {
             outHandle.readabilityHandler = nil
+            errHandle.readabilityHandler = nil
             chunkContinuation.finish()
             throw EngineError.processFailed(error.localizedDescription)
         }
 
         self.process = proc
+        self.activePid.withLock { $0 = proc.processIdentifier }
         self.stdinHandle = inPipe.fileHandleForWriting
         self.stdoutHandle = outHandle
+        self.stderrHandle = errHandle
         self.lineBuffer.removeAll(keepingCapacity: true)
         self.stdoutContinuation = chunkContinuation
         self.stdoutReaderTask = Task { [weak self] in
@@ -362,6 +421,7 @@ public actor EngineClient {
                 ?? (try? decoder.decode(IdEnvelope.self, from: lineData))?.id else {
             return
         }
+        timeoutTasks.removeValue(forKey: responseId)?.cancel()
         if let cont = pending.removeValue(forKey: responseId) {
             cont.resume(returning: lineData)
         }
@@ -402,15 +462,27 @@ public actor EngineClient {
         }
     }
 
+    private func stderrSummarySuffix() -> String {
+        let data = stderrTail.withLock { $0 }
+        guard !data.isEmpty,
+              let text = String(data: data, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else {
+            return ""
+        }
+        let tail = String(text.suffix(300))
+        return " (\(tail))"
+    }
+
     private func handleEOF(generation: UInt64) {
         guard generation == workerGeneration, process != nil else { return }
-        killWorker(failRemainingWith: EngineError.processFailed("Engine closed stdout unexpectedly"))
+        killWorker(failRemainingWith: EngineError.processFailed("Engine closed stdout unexpectedly\(stderrSummarySuffix())"))
     }
 
     private func handleTermination(status: Int32, generation: UInt64) {
         guard generation == workerGeneration else { return }
         if process?.isRunning == false {
-            killWorker(failRemainingWith: EngineError.processFailed("Engine exited with status \(status)"))
+            killWorker(failRemainingWith: EngineError.processFailed("Engine exited with status \(status)\(stderrSummarySuffix())"))
         }
     }
 
@@ -419,20 +491,43 @@ public actor EngineClient {
         workerGeneration &+= 1
         stdoutContinuation?.finish()
         stdoutContinuation = nil
+        stdoutReaderTask?.cancel()
         stdoutReaderTask = nil
         stdoutHandle?.readabilityHandler = nil
+        stderrHandle?.readabilityHandler = nil
         try? stdinHandle?.close()
         try? stdoutHandle?.close()
+        try? stderrHandle?.close()
 
+        let pidToKill = activePid.withLock { current -> pid_t in
+            let p = current
+            current = 0
+            return p
+        }
         if let proc = process {
             if proc.isRunning {
                 proc.terminate()
+                let pid = proc.processIdentifier
+                Task.detached(priority: .utility) {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if Darwin.kill(pid, 0) == 0 {
+                        _ = Darwin.kill(pid, SIGKILL)
+                    }
+                }
             }
+        } else if pidToKill > 0 {
+            _ = Darwin.kill(pidToKill, SIGTERM)
         }
         process = nil
         stdinHandle = nil
         stdoutHandle = nil
+        stderrHandle = nil
         lineBuffer.removeAll(keepingCapacity: false)
+
+        for task in timeoutTasks.values {
+            task.cancel()
+        }
+        timeoutTasks.removeAll()
 
         let remaining = pending
         pending.removeAll()
@@ -479,6 +574,7 @@ public actor EngineClient {
         candidates.append(cwd.appendingPathComponent("Engine/scalar-engine"))
         candidates.append(cwd.deletingLastPathComponent().appendingPathComponent("Engine/scalar-engine"))
 
+        #if DEBUG
         // 3. Relative to source file location (useful during Xcode / SPM test runs)
         let sourceFile = URL(fileURLWithPath: #filePath)
         let repoRoot = sourceFile
@@ -486,6 +582,7 @@ public actor EngineClient {
             .deletingLastPathComponent() // ScalarCore/
             .deletingLastPathComponent() // Repo root
         candidates.append(repoRoot.appendingPathComponent("Engine/scalar-engine"))
+        #endif
 
         for url in candidates {
             if FileManager.default.isExecutableFile(atPath: url.path) {

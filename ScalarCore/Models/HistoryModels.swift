@@ -170,6 +170,10 @@ public final class HistoryStore {
             decoder.dateDecodingStrategy = .iso8601
             self.entries = try decoder.decode([HistoryEntry].self, from: data)
         } catch {
+            let stamp = Int(Date().timeIntervalSince1970)
+            let backupURL = storageURL.deletingPathExtension()
+                .appendingPathExtension("corrupt-\(stamp).json")
+            try? FileManager.default.copyItem(at: storageURL, to: backupURL)
             self.entries = []
         }
     }

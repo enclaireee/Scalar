@@ -85,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         hotKeyManager?.unregister()
+        ScratchpadStore.shared.flush()
         _viewModel?.shutdownEngine()
     }
 

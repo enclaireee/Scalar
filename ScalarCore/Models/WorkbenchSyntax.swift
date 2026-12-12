@@ -79,6 +79,9 @@ public enum ScalarSyntaxGuide {
         SyntaxGuideEntry(keyword: "trace", completion: "trace(", example: "trace([[1, 2], [3, 4]])", summary: "Trace")
     ]
 
+    private static let entriesByLength: [SyntaxGuideEntry] =
+        entries.sorted { $0.keyword.count > $1.keyword.count }
+
     /// The command a line starts with, if any. A full keyword matches when it's followed by a
     /// space, a bracket or the end of the line (`factor(x^2 - 1)`, `lim x->0 …`); while it's still
     /// being typed, three or more letters match the first command they begin (`partf` → partfrac).
@@ -87,8 +90,7 @@ public enum ScalarSyntaxGuide {
         guard !text.isEmpty else { return nil }
 
         // Longest keyword first, so `integrate` wins over `int` and `ilaplace` over nothing shorter.
-        let byLength = entries.sorted { $0.keyword.count > $1.keyword.count }
-        for entry in byLength where text.hasPrefix(entry.keyword) {
+        for entry in entriesByLength where text.hasPrefix(entry.keyword) {
             let rest = text.dropFirst(entry.keyword.count)
             guard let next = rest.first else { return entry }
             // `trace = 5` assigns a variable; it isn't the command.

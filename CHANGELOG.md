@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-12
+
+### Fixed
+
+- **Unit conversions**: Fixed case-sensitive lookups so `MW`, `MPa`, and `MHz` no longer collide with `mW`, `mPa`, and `mHz` (including `MW to dBm`); added `F ↔ K` temperature conversions; fixed `10 in to cm` splitting on `in` instead of `to`.
+- **Parser & notation**: Added `%` modulo operator support; preserved arbitrary-precision 64-bit hex/bin/oct literals (`0xFFFFFFFFFFFFFFFF`) without crashing; preserved parentheses on left-nested powers like `(a^b)^c`; kept embedded calls like `factor(x^2 - 1) + 1` intact; fixed nested braces in `L{e^{-2t}}`, spaced micro units (`10 µF`), `"P"` (Peta) SI prefix, `y(y + 1)` implicit multiplication, and user variables shadowing SI prefixes or function names.
+- **CAS, calculus & EE accuracy**:
+  - Upgraded simultaneous linear system solving to complex arithmetic (`Eigen::MatrixXcd`) so AC circuit equations keep their imaginary parts.
+  - Guarded L'Hôpital's rule to actual `0/0` forms so `limit((sin(x)+1)/x, x, 0)` no longer returns `1`.
+  - Handled repeated irreducible quadratic factors (`power == 2`) and improper constant quotients (`dirac(t)`) in inverse Laplace and rational integration instead of silently dropping terms.
+  - Rejected interior poles in definite integrals (`int(1/x^2, x, -1, 1)`) and complex regions in numeric GK15 fallback.
+  - Stopped silently zeroing femto/atto-scale values (`1f`, `1e-19 + 1e-19`, `1e-13 + 2e-13j`) and fixed `NaN` complex formatting and rounding-boundary significant digits (`999.999` → `1.00 k`).
+  - Simplified `sqrt(2)^2` to `2`, handled `parallel(0, 0) = 0` and large-value parallel scaling, scaled trig derivatives in `DEG` mode, shielded bound variable lists in `solve([eqs], [vars])`, classified repeated $j\omega$-axis poles (`1/s^2`) as Unstable, and prevented `NaN` pole samples from poisoning Bode phase unwrapping.
+- **Engine safety & supervision**: Added cycle detection on recursive variables, parser/JSON recursion depth guards, signed-overflow protection in `sum`/`prod`, exponent/term caps in matrix and polynomial expansion, `std::sort` strict-weak-ordering fixes, and `CancelledError` propagation in Inspector. Hardened `EngineClient` with stderr draining, `F_SETNOSIGPIPE`, tracked timeout cancellation, `SIGKILL` escalation, and synchronous worker shutdown + scratchpad flush on quit.
+- **Data safety & settings**: Corrupt `scratchpads.json` and `history.json` files are now backed up (`*.corrupt-<timestamp>.json`) before recovery instead of being overwritten; fixed `exportLatex()` stripping inline `# notes` and escaping `^`/`~`; guarded `ScalarSettings` against `NaN` recursion and `UInt32` overflow.
+- **Auto-updater security & reliability**: Enforced HTTPS on feeds and downloads, moved download and SHA-256 verification off `@MainActor`, drained `ditto` stderr to prevent deadlocks, verified bundle ID and `codesign --verify --deep --strict`, checked App Translocation/writability before swapping, preserved `.bak` rollback until relaunch succeeds, matched host architecture (`arm64`/`x86_64`), and preserved `.readyToInstall` across background checks.
+- **Workbench, Quick Mode & plotting**:
+  - Smoothed trackpad scroll-wheel zooming, kept a 1:1 geometric aspect ratio and `imagUnit` labels on the s-plane Pole-Zero plot, split Bode fill across non-finite gaps, and enabled SI prefixes (`10k`, `100M`) in the Plot Range popover.
+  - Quick Mode now updates live when Settings change and keeps `⌘1`–`⌘3` active during copy toasts.
+  - Fixed plot resize cursor leaks, `copyPlotAsPNG` duplicate pasteboard items, spurious Undo toasts on Redo, hidden Inspector RPCs, global hotkey interference while recording a shortcut, `\mathcal{...}` / `\mathbb{...}` / `\displaystyle` rendering, and VoiceOver labels on formulas and plot controls.
+
 ## [1.2.0] - 2026-12-12
 
 ### Added

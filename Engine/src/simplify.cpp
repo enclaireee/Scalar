@@ -5,6 +5,7 @@
 #include "poly.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <map>
 
@@ -22,7 +23,14 @@ static bool isSmallInt(const ExprPtr& e, long& out) {
 static mpq_class mpqPow(const mpq_class& base, long exp) {
     if (exp == 0) return mpq_class(1);
     bool negE = exp < 0;
-    unsigned long k = static_cast<unsigned long>(std::abs(exp));
+    unsigned long k = (exp == LONG_MIN)
+        ? (static_cast<unsigned long>(LONG_MAX) + 1UL)
+        : static_cast<unsigned long>(negE ? -exp : exp);
+    size_t baseBits = std::max(mpz_sizeinbase(base.get_num().get_mpz_t(), 2),
+                               mpz_sizeinbase(base.get_den().get_mpz_t(), 2));
+    if (baseBits > 1 && k > 0 && baseBits > (200000UL / k)) {
+        throw std::runtime_error("Rational power result exceeds precision limit");
+    }
     mpz_class num, den;
     mpz_pow_ui(num.get_mpz_t(), base.get_num().get_mpz_t(), k);
     mpz_pow_ui(den.get_mpz_t(), base.get_den().get_mpz_t(), k);
@@ -285,10 +293,24 @@ static ExprPtr simplifyPow(ExprPtr base, ExprPtr exp, const EvalContext& ctx) {
         }
     }
 
+    // sqrt(u)^n -> u^(n/2) for even integer n, u^((n-1)/2)*sqrt(u) for odd positive integer n
+    if (base->kind == ExprKind::Func && base->name == "sqrt" && base->args.size() == 1) {
+        long n;
+        if (isSmallInt(exp, n) && n != LONG_MIN && std::abs(n) <= 1000) {
+            ExprPtr u = base->args[0];
+            if (n % 2 == 0) {
+                return simplifyPow(u, Expr::makeInt(n / 2), ctx);
+            }
+            if (n > 2) {
+                return simplifyMul({simplifyPow(u, Expr::makeInt(n / 2), ctx), base}, ctx);
+            }
+        }
+    }
+
     // Rational ^ integer
     if (base->kind == ExprKind::Rational) {
         long n;
-        if (isSmallInt(exp, n) && std::abs(n) <= 1000) {
+        if (isSmallInt(exp, n) && n != LONG_MIN && std::abs(n) <= 1000) {
             if (n < 0 && base->isZero()) throw std::runtime_error("Division by zero");
             return Expr::makeRat(mpqPow(base->rat, n));
         }
@@ -419,12 +441,35 @@ static ExprPtr simplifyMul(std::vector<ExprPtr> rawFactors, const EvalContext& c
 
     for (const auto& f : flat) {
         if (f->kind == ExprKind::Rational) {
-            if (f->rat == 0) return Expr::makeInt(0);
+            if (f->rat == 0) {
+                // Do not turn 0 * inf or 0 * NaN into 0
+                bool hasInfOrNan = false;
+                for (const auto& other : flat) {
+                    if ((other->kind == ExprKind::Symbol && (other->name == "inf" || other->name == "oo")) ||
+                        (other->kind == ExprKind::Real && !std::isfinite(other->realVal))) {
+                        hasInfOrNan = true;
+                        break;
+                    }
+                }
+                if (hasInfOrNan) return Expr::makeReal(std::numeric_limits<double>::quiet_NaN());
+                return Expr::makeInt(0);
+            }
             numQ *= f->rat;
             continue;
         }
         if (f->kind == ExprKind::Real) {
-            if (f->realVal == 0.0) return Expr::makeInt(0);
+            if (f->realVal == 0.0) {
+                bool hasInfOrNan = false;
+                for (const auto& other : flat) {
+                    if ((other->kind == ExprKind::Symbol && (other->name == "inf" || other->name == "oo")) ||
+                        (other->kind == ExprKind::Real && !std::isfinite(other->realVal))) {
+                        hasInfOrNan = true;
+                        break;
+                    }
+                }
+                if (hasInfOrNan) return Expr::makeReal(std::numeric_limits<double>::quiet_NaN());
+                return Expr::makeInt(0);
+            }
             hasReal = true;
             numD *= f->realVal;
             continue;
@@ -566,8 +611,11 @@ static ExprPtr simplifyAdd(std::vector<ExprPtr> rawTerms, const EvalContext& ctx
                 if (g.isReal || ir) {
                     double cur = g.isReal ? g.dCoeff : g.qCoeff.get_d();
                     double addv = ir ? dc : qc.get_d();
+                    double sum = cur + addv;
+                    double scale = std::max(std::abs(cur), std::abs(addv));
+                    if (scale > 0.0 && std::abs(sum) < 1e-14 * scale) sum = 0.0;
                     g.isReal = true;
-                    g.dCoeff = cur + addv;
+                    g.dCoeff = sum;
                 } else {
                     g.qCoeff += qc;
                 }
@@ -583,7 +631,7 @@ static ExprPtr simplifyAdd(std::vector<ExprPtr> rawTerms, const EvalContext& ctx
     std::vector<ExprPtr> out;
     for (const auto& g : groups) {
         if (g.isReal) {
-            if (std::abs(g.dCoeff) < 1e-15) continue;
+            if (g.dCoeff == 0.0) continue;
             if (std::abs(g.dCoeff - 1.0) < 1e-15) out.push_back(g.key);
             else out.push_back(simplifyMul({Expr::makeReal(g.dCoeff), g.key}, ctx));
         } else {
@@ -599,8 +647,11 @@ static ExprPtr simplifyAdd(std::vector<ExprPtr> rawTerms, const EvalContext& ctx
     });
 
     if (constReal) {
-        double c = constD + constQ.get_d();
-        if (std::abs(c) > 1e-15) out.push_back(Expr::makeReal(c));
+        double qd = constQ.get_d();
+        double c = constD + qd;
+        double scale = std::max(std::abs(constD), std::abs(qd));
+        if (scale > 0.0 && std::abs(c) < 1e-14 * scale) c = 0.0;
+        if (c != 0.0) out.push_back(Expr::makeReal(c));
     } else if (constQ != 0) {
         out.push_back(Expr::makeRat(constQ));
     }
@@ -727,6 +778,7 @@ static ExprPtr simplifyFunc(const std::string& f, std::vector<ExprPtr> args, con
 
     // 3. EE / Transfer function helpers
     if (f == "parallel" && args.size() == 2) {
+        if (args[0]->isZero() || args[1]->isZero()) return Expr::makeInt(0);
         ExprPtr sumAB = simplifyAdd({args[0], args[1]}, ctx);
         if (sumAB->isZero()) throw std::runtime_error("Parallel combination with zero sum");
         return simplifyMul({args[0], args[1], simplifyPow(sumAB, Expr::makeInt(-1), ctx)}, ctx);
@@ -1019,6 +1071,9 @@ ExprPtr simplify(const ExprPtr& e, const EvalContext& ctx) {
 static ExprPtr distributeExpanded(const ExprPtr& acc, const ExprPtr& f, const EvalContext& ctx) {
     std::vector<ExprPtr> aTerms = (acc->kind == ExprKind::Add) ? acc->args : std::vector<ExprPtr>{acc};
     std::vector<ExprPtr> bTerms = (f->kind == ExprKind::Add) ? f->args : std::vector<ExprPtr>{f};
+    if (!aTerms.empty() && bTerms.size() > 50000 / aTerms.size()) {
+        throw std::runtime_error("Expanded expression exceeds maximum term limit");
+    }
     std::vector<ExprPtr> prodTerms;
     prodTerms.reserve(aTerms.size() * bTerms.size());
     for (const auto& at : aTerms) {

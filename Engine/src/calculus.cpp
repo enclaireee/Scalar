@@ -86,10 +86,11 @@ static double adaptiveGK15(const std::function<double(double)>& f, double a, dou
 }
 
 static ExprPtr cleanDoubleExpr(double v) {
+    if (!std::isfinite(v)) return Expr::makeReal(v);
     if (std::abs(v) < 1e-11) return Expr::makeInt(0);
     for (long q = 1; q <= 200; ++q) {
         double p = std::round(v * q);
-        if (std::abs(v - p / q) < 1e-9 * std::max(1.0, std::abs(v))) {
+        if (std::abs(p) <= 1e15 && std::abs(v - p / q) < 1e-9 * std::max(1.0, std::abs(v))) {
             return Expr::makeRat(static_cast<long>(p), q);
         }
     }
@@ -175,15 +176,17 @@ ExprPtr diffExpr(const ExprPtr& e, const std::string& var, const EvalContext& ct
             if (du->isZero()) return Expr::makeInt(0);
 
             ExprPtr outer = nullptr;
-            if (fn == "sin") outer = Expr::makeFunc("cos", {u});
-            else if (fn == "cos") outer = neg(Expr::makeFunc("sin", {u}));
-            else if (fn == "tan") outer = powExpr(Expr::makeFunc("cos", {u}), Expr::makeInt(-2));
-            else if (fn == "sec") outer = mul(Expr::makeFunc("sec", {u}), Expr::makeFunc("tan", {u}));
-            else if (fn == "csc") outer = neg(mul(Expr::makeFunc("csc", {u}), Expr::makeFunc("cot", {u})));
-            else if (fn == "cot") outer = neg(powExpr(Expr::makeFunc("sin", {u}), Expr::makeInt(-2)));
-            else if (fn == "asin") outer = powExpr(sub(Expr::makeInt(1), powExpr(u, Expr::makeInt(2))), Expr::makeRat(-1, 2));
-            else if (fn == "acos") outer = neg(powExpr(sub(Expr::makeInt(1), powExpr(u, Expr::makeInt(2))), Expr::makeRat(-1, 2)));
-            else if (fn == "atan") outer = powExpr(add(Expr::makeInt(1), powExpr(u, Expr::makeInt(2))), Expr::makeInt(-1));
+            bool isTrigForward = false;
+            bool isTrigInverse = false;
+            if (fn == "sin") { outer = Expr::makeFunc("cos", {u}); isTrigForward = true; }
+            else if (fn == "cos") { outer = neg(Expr::makeFunc("sin", {u})); isTrigForward = true; }
+            else if (fn == "tan") { outer = powExpr(Expr::makeFunc("cos", {u}), Expr::makeInt(-2)); isTrigForward = true; }
+            else if (fn == "sec") { outer = mul(Expr::makeFunc("sec", {u}), Expr::makeFunc("tan", {u})); isTrigForward = true; }
+            else if (fn == "csc") { outer = neg(mul(Expr::makeFunc("csc", {u}), Expr::makeFunc("cot", {u}))); isTrigForward = true; }
+            else if (fn == "cot") { outer = neg(powExpr(Expr::makeFunc("sin", {u}), Expr::makeInt(-2))); isTrigForward = true; }
+            else if (fn == "asin") { outer = powExpr(sub(Expr::makeInt(1), powExpr(u, Expr::makeInt(2))), Expr::makeRat(-1, 2)); isTrigInverse = true; }
+            else if (fn == "acos") { outer = neg(powExpr(sub(Expr::makeInt(1), powExpr(u, Expr::makeInt(2))), Expr::makeRat(-1, 2))); isTrigInverse = true; }
+            else if (fn == "atan") { outer = powExpr(add(Expr::makeInt(1), powExpr(u, Expr::makeInt(2))), Expr::makeInt(-1)); isTrigInverse = true; }
             else if (fn == "sinh") outer = Expr::makeFunc("cosh", {u});
             else if (fn == "cosh") outer = Expr::makeFunc("sinh", {u});
             else if (fn == "tanh") outer = powExpr(Expr::makeFunc("cosh", {u}), Expr::makeInt(-2));
@@ -194,7 +197,14 @@ ExprPtr diffExpr(const ExprPtr& e, const std::string& var, const EvalContext& ct
             else if (fn == "sqrt") outer = divExpr(Expr::makeInt(1), mul(Expr::makeInt(2), Expr::makeFunc("sqrt", {u})));
             else if (fn == "abs") outer = divExpr(u, Expr::makeFunc("abs", {u}));
 
-            if (outer) return simplify(mul(outer, du), ctx);
+            if (outer) {
+                if (ctx.degMode && isTrigForward) {
+                    outer = mul(outer, divExpr(Expr::makeSym("pi"), Expr::makeInt(180)));
+                } else if (ctx.degMode && isTrigInverse) {
+                    outer = mul(outer, divExpr(Expr::makeInt(180), Expr::makeSym("pi")));
+                }
+                return simplify(mul(outer, du), ctx);
+            }
             return Expr::makeFunc("diff", {e, Expr::makeSym(var)});
         }
         default:
@@ -293,6 +303,7 @@ static ExprPtr tryIntegrateBasic(const ExprPtr& e, const std::string& var, const
                     parts.push_back(mul(cleanDoubleExpr(pf.quotient.c[i] / (i + 1)),
                                         powExpr(x, Expr::makeInt(i + 1))));
                 }
+                bool allHandled = true;
                 for (const auto& t : pf.terms) {
                     if (!t.isQuadratic) {
                         ExprPtr lin = (std::abs(t.r) < 1e-10) ? x : sub(x, cleanDoubleExpr(t.r));
@@ -315,9 +326,26 @@ static ExprPtr tryIntegrateBasic(const ExprPtr& e, const std::string& var, const
                             parts.push_back(mul(cleanDoubleExpr(cAtan),
                                                 Expr::makeFunc("atan", {divExpr(xmA, cleanDoubleExpr(t.b))})));
                         }
+                    } else if (t.power == 2) {
+                        // (A*u + C) / (u^2 + b^2)^2 where u = x - a, C = B + A*a
+                        ExprPtr u = (std::abs(t.r) < 1e-10) ? x : sub(x, cleanDoubleExpr(t.r));
+                        double b2 = t.b * t.b;
+                        ExprPtr quad = add(powExpr(u, Expr::makeInt(2)), cleanDoubleExpr(b2));
+                        if (std::abs(t.A) > 1e-10) {
+                            parts.push_back(divExpr(cleanDoubleExpr(-0.5 * t.A), quad));
+                        }
+                        double C = t.B + t.A * t.r;
+                        if (std::abs(C) > 1e-10) {
+                            parts.push_back(divExpr(mul(cleanDoubleExpr(C / (2.0 * b2)), u), quad));
+                            parts.push_back(mul(cleanDoubleExpr(C / (2.0 * b2 * t.b)),
+                                                Expr::makeFunc("atan", {divExpr(u, cleanDoubleExpr(t.b))})));
+                        }
+                    } else {
+                        allHandled = false;
+                        break;
                     }
                 }
-                if (!parts.empty()) return simplify(Expr::makeAdd(std::move(parts)), ctx);
+                if (allHandled && !parts.empty()) return simplify(Expr::makeAdd(std::move(parts)), ctx);
             }
         }
     }
@@ -368,6 +396,25 @@ ExprPtr indefiniteIntegral(const ExprPtr& e, const std::string& var, const EvalC
 
 ExprPtr definiteIntegral(const ExprPtr& e, const std::string& var,
                          const ExprPtr& a, const ExprPtr& b, const EvalContext& ctx) {
+    // Reject rational integrands with a real pole strictly inside (min(a,b), max(a,b))
+    std::complex<double> zaBound, zbBound;
+    bool hasFiniteRealBounds = evalComplex(a, ctx, zaBound) && evalComplex(b, ctx, zbBound) &&
+                               std::isfinite(zaBound.real()) && std::isfinite(zbBound.real()) &&
+                               std::abs(zaBound.imag()) < 1e-12 && std::abs(zbBound.imag()) < 1e-12;
+    if (hasFiniteRealBounds) {
+        double lo = std::min(zaBound.real(), zbBound.real());
+        double hi = std::max(zaBound.real(), zbBound.real());
+        PolyD rNum, rDen;
+        if (exprToRatFuncD(e, var, ctx, rNum, rDen) && rDen.degree() >= 1) {
+            auto poles = polyRootsD(rDen);
+            for (const auto& p : poles) {
+                if (std::abs(p.imag()) < 1e-9 && p.real() > lo + 1e-9 && p.real() < hi - 1e-9) {
+                    throw std::runtime_error("Integral diverges (singularity inside integration interval)");
+                }
+            }
+        }
+    }
+
     // Try symbolic antiderivative first
     if (auto anti = tryIntegrate(e, var, ctx, 3)) {
         ExprPtr fb = simplify(substitute(anti, var, b), ctx);
@@ -380,14 +427,16 @@ ExprPtr definiteIntegral(const ExprPtr& e, const std::string& var,
         }
     }
     // Numeric fallback: adaptive Gauss-Kronrod G7-K15
-    std::complex<double> za, zb;
-    if (evalComplex(a, ctx, za) && evalComplex(b, ctx, zb) &&
-        std::abs(za.imag()) < 1e-12 && std::abs(zb.imag()) < 1e-12) {
-        double lo = za.real(), hi = zb.real();
+    if (hasFiniteRealBounds) {
+        double lo = zaBound.real(), hi = zbBound.real();
         const NumericProgram prog = NumericProgram::compile(e, &var, ctx);
         auto fn = [&](double x) -> double {
             std::complex<double> v;
             if (!prog.eval({x, 0.0}, v)) return std::numeric_limits<double>::quiet_NaN();
+            if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) return std::numeric_limits<double>::quiet_NaN();
+            if (std::abs(v.imag()) > 1e-9 * std::max(1.0, std::abs(v.real()))) {
+                return std::numeric_limits<double>::quiet_NaN();
+            }
             return v.real();
         };
         double val = adaptiveGK15(fn, lo, hi, 1e-11, 14);
@@ -702,9 +751,10 @@ ExprPtr solveSystem(const std::vector<ExprPtr>& eqs, const std::vector<std::stri
         throw std::runtime_error("System solve requires equal number of equations and variables");
     }
 
-    Eigen::MatrixXd A(n, n);
-    Eigen::VectorXd b(n);
+    Eigen::MatrixXcd A(n, n);
+    Eigen::VectorXcd b(n);
     for (size_t i = 0; i < n; ++i) {
+        checkCancel();
         ExprPtr e = eqs[i];
         if (e->kind == ExprKind::Equation) e = simplify(sub(e->args[0], e->args[1]), ctx);
         else e = simplify(e, ctx);
@@ -714,23 +764,34 @@ ExprPtr solveSystem(const std::vector<ExprPtr>& eqs, const std::vector<std::stri
         for (const auto& v : vars) cTerm = substitute(cTerm, v, Expr::makeInt(0));
         std::complex<double> cz;
         if (!evalComplex(cTerm, ctx, cz)) throw std::runtime_error("Non-numeric constant in linear system");
-        b(i) = -cz.real();
+        b(i) = -cz;
 
         for (size_t j = 0; j < n; ++j) {
             ExprPtr df = diffExpr(e, vars[j], ctx);
             std::complex<double> dz;
             if (!evalComplex(df, ctx, dz)) throw std::runtime_error("Nonlinear or symbolic system not supported");
-            A(i, j) = dz.real();
+            A(i, j) = dz;
         }
     }
 
-    Eigen::FullPivLU<Eigen::MatrixXd> lu(A);
+    Eigen::FullPivLU<Eigen::MatrixXcd> lu(A);
     if (!lu.isInvertible()) throw std::runtime_error("Linear system is singular");
-    Eigen::VectorXd x = lu.solve(b);
+    Eigen::VectorXcd x = lu.solve(b);
 
     std::vector<ExprPtr> out;
     for (size_t j = 0; j < n; ++j) {
-        out.push_back(Expr::makeEq(Expr::makeSym(vars[j]), cleanDoubleExpr(x(j))));
+        std::complex<double> val = x(j);
+        ExprPtr valExpr;
+        if (std::abs(val.imag()) < 1e-11 * std::max(1.0, std::abs(val.real()))) {
+            valExpr = cleanDoubleExpr(val.real());
+        } else {
+            ExprPtr reE = (std::abs(val.real()) < 1e-11 * std::abs(val.imag()))
+                              ? Expr::makeInt(0)
+                              : cleanDoubleExpr(val.real());
+            ExprPtr imE = mul(cleanDoubleExpr(val.imag()), Expr::makeSym("i"));
+            valExpr = simplify(add(reE, imE), ctx);
+        }
+        out.push_back(Expr::makeEq(Expr::makeSym(vars[j]), valExpr));
     }
     return Expr::makeList(std::move(out));
 }
@@ -809,15 +870,35 @@ ExprPtr computeLimit(const ExprPtr& e, const std::string& var, const ExprPtr& po
         }
     }
     if (!den->isOne()) {
-        for (int iter = 0; iter < 6; ++iter) {
-            num = diffExpr(num, var, ctx);
-            den = diffExpr(den, var, ctx);
-            try {
-                ExprPtr nv = simplify(substitute(num, var, point), ctx);
-                ExprPtr dv = simplify(substitute(den, var, point), ctx);
-                if (!dv->isZero()) return simplify(divExpr(nv, dv), ctx);
-                if (!nv->isZero()) return Expr::makeSym("inf");
-            } catch (...) {}
+        // Verify 0/0 indeterminate form before applying L'Hopital's rule
+        bool canLHopital = false;
+        try {
+            ExprPtr nv0 = simplify(substitute(num, var, point), ctx);
+            ExprPtr dv0 = simplify(substitute(den, var, point), ctx);
+            std::complex<double> zn, zd;
+            bool nZero = nv0->isZero() || (evalComplex(nv0, ctx, zn) && std::abs(zn) < 1e-12);
+            bool dZero = dv0->isZero() || (evalComplex(dv0, ctx, zd) && std::abs(zd) < 1e-12);
+            if (nZero && dZero) {
+                canLHopital = true;
+            }
+        } catch (...) {
+            // Indeterminate inf/inf or nested 0/0 inside num/den — allow fallback check below
+        }
+        if (canLHopital) {
+            for (int iter = 0; iter < 6; ++iter) {
+                checkCancel();
+                num = diffExpr(num, var, ctx);
+                den = diffExpr(den, var, ctx);
+                try {
+                    ExprPtr nv = simplify(substitute(num, var, point), ctx);
+                    ExprPtr dv = simplify(substitute(den, var, point), ctx);
+                    std::complex<double> zn, zd;
+                    bool nZero = nv->isZero() || (evalComplex(nv, ctx, zn) && std::abs(zn) < 1e-12);
+                    bool dZero = dv->isZero() || (evalComplex(dv, ctx, zd) && std::abs(zd) < 1e-12);
+                    if (!dZero) return simplify(divExpr(nv, dv), ctx);
+                    if (!nZero) break; // finite non-zero / 0 -> diverges, let two-sided check decide
+                } catch (...) {}
+            }
         }
     }
 
@@ -873,14 +954,16 @@ ExprPtr computeSumProd(const ExprPtr& body, const std::string& var,
         long lo = startE->rat.get_num().get_si();
         long hi = endE->rat.get_num().get_si();
         if (hi < lo) return Expr::makeInt(isProd ? 1 : 0);
-        if (hi - lo <= 10000) {
+        unsigned long span = static_cast<unsigned long>(hi) - static_cast<unsigned long>(lo);
+        if (span <= 10000UL) {
             // Collect every simplified term, then combine once. Re-simplifying a growing
             // accumulator after each term made this quadratic in the number of terms.
             std::vector<ExprPtr> terms;
-            terms.reserve(static_cast<size_t>(hi - lo + 2));
+            terms.reserve(static_cast<size_t>(span + 2));
             terms.push_back(Expr::makeInt(isProd ? 1 : 0));
-            for (long k = lo; k <= hi; ++k) {
-                if (((k - lo) & 63) == 0) checkCancel();
+            for (unsigned long step = 0; step <= span; ++step) {
+                if ((step & 63UL) == 0) checkCancel();
+                long k = static_cast<long>(static_cast<unsigned long>(lo) + step);
                 terms.push_back(simplify(substitute(body, var, Expr::makeInt(k)), ctx));
             }
             return isProd ? simplify(Expr::makeMul(std::move(terms)), ctx)
@@ -994,6 +1077,16 @@ ExprPtr inverseLaplaceTransform(const ExprPtr& e, const std::string& sVar, const
     ExprPtr t = Expr::makeSym(tVar);
     std::vector<ExprPtr> terms;
 
+    // Handle improper rational quotient (constant -> c0 * dirac(t); higher degree -> unevaluated)
+    if (!pf.quotient.isZero()) {
+        if (pf.quotient.degree() == 0) {
+            terms.push_back(simplify(mul(cleanDoubleExpr(pf.quotient.c[0]),
+                                         Expr::makeFunc("dirac", {t})), ctx));
+        } else {
+            return Expr::makeFunc("ilaplace", {e, Expr::makeSym(sVar), Expr::makeSym(tVar)});
+        }
+    }
+
     for (const auto& pt : pf.terms) {
         if (!pt.isQuadratic) {
             // A / (s - r)^k -> (A / (k-1)!) * t^(k-1) * exp(r*t)
@@ -1031,6 +1124,38 @@ ExprPtr inverseLaplaceTransform(const ExprPtr& e, const std::string& sVar, const
             } else {
                 terms.push_back(trig);
             }
+        } else if (pt.power == 2) {
+            // (A*u + C) / (u^2 + w^2)^2, u = s - a, C = B + A*a
+            // L^-1{u/(u^2+w^2)^2} = t*sin(w*t)/(2*w)
+            // L^-1{1/(u^2+w^2)^2} = (sin(w*t) - w*t*cos(w*t))/(2*w^3)
+            double a = pt.r;
+            double w = pt.b;
+            double C = pt.B + pt.A * a;
+            ExprPtr wt = simplify(mul(cleanDoubleExpr(w), t), ctx);
+            std::vector<ExprPtr> trigTerms;
+            double cTSin = pt.A / (2.0 * w);
+            double cSin = C / (2.0 * w * w * w);
+            double cTCos = -C / (2.0 * w * w);
+            if (std::abs(cTSin) > 1e-9) {
+                trigTerms.push_back(simplify(mul(mul(cleanDoubleExpr(cTSin), t), Expr::makeFunc("sin", {wt})), ctx));
+            }
+            if (std::abs(cSin) > 1e-9) {
+                trigTerms.push_back(simplify(mul(cleanDoubleExpr(cSin), Expr::makeFunc("sin", {wt})), ctx));
+            }
+            if (std::abs(cTCos) > 1e-9) {
+                trigTerms.push_back(simplify(mul(mul(cleanDoubleExpr(cTCos), t), Expr::makeFunc("cos", {wt})), ctx));
+            }
+            if (trigTerms.empty()) continue;
+            ExprPtr trig = (trigTerms.size() == 1) ? trigTerms[0] : Expr::makeAdd(std::move(trigTerms));
+            if (std::abs(a) > 1e-10) {
+                ExprPtr ex = Expr::makeFunc("exp", {simplify(mul(cleanDoubleExpr(a), t), ctx)});
+                terms.push_back(simplify(mul(ex, trig), ctx));
+            } else {
+                terms.push_back(trig);
+            }
+        } else {
+            // Do not silently drop higher-order repeated complex poles
+            return Expr::makeFunc("ilaplace", {e, Expr::makeSym(sVar), Expr::makeSym(tVar)});
         }
     }
 

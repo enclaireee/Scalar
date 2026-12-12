@@ -1,8 +1,10 @@
 #include "matrix.hpp"
+#include "cancel.hpp"
 #include "simplify.hpp"
 
 #include <Eigen/Dense>
 #include <Eigen/Eigenvalues>
+#include <climits>
 #include <cmath>
 #include <stdexcept>
 
@@ -94,11 +96,15 @@ ExprPtr matrixPow(const ExprPtr& m, long exp, const EvalContext& ctx) {
         for (size_t i = 0; i < n; ++i) id[i * n + i] = Expr::makeInt(1);
         return Expr::makeMatrix(n, n, std::move(id));
     }
+    if (exp == LONG_MIN || exp > 1000 || exp < -1000) {
+        throw std::runtime_error("Matrix exponent out of supported range (-1000..1000)");
+    }
     ExprPtr base = (exp < 0) ? matrixInv(m, ctx) : m;
-    long k = std::abs(exp);
+    unsigned long k = static_cast<unsigned long>(exp < 0 ? -exp : exp);
     ExprPtr res = nullptr;
     while (k > 0) {
-        if (k & 1) res = res ? matrixMul(res, base, ctx) : base;
+        checkCancel();
+        if (k & 1UL) res = res ? matrixMul(res, base, ctx) : base;
         k >>= 1;
         if (k > 0) base = matrixMul(base, base, ctx);
     }
@@ -286,8 +292,11 @@ ExprPtr matrixEigenvals(const ExprPtr& m, const EvalContext& ctx) {
         double im = ev[i].imag();
         if (std::abs(im) < 1e-10) {
             double rd = std::round(re);
-            if (std::abs(re - rd) < 1e-9) list.push_back(Expr::makeInt(static_cast<int64_t>(rd)));
-            else list.push_back(Expr::makeReal(re));
+            if (std::isfinite(rd) && std::abs(rd) <= 9e18 && std::abs(re - rd) < 1e-9) {
+                list.push_back(Expr::makeInt(static_cast<int64_t>(rd)));
+            } else {
+                list.push_back(Expr::makeReal(re));
+            }
         } else {
             ExprPtr reE = (std::abs(re) < 1e-12) ? Expr::makeInt(0) : Expr::makeReal(re);
             ExprPtr imE = mul(Expr::makeReal(im), Expr::makeSym("i"));

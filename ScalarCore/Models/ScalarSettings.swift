@@ -173,7 +173,8 @@ public final class ScalarSettings {
 
     public var evalTimeoutSeconds: Double {
         didSet {
-            let clamped = min(max(evalTimeoutSeconds, 0.5), 60.0)
+            let sanitized = evalTimeoutSeconds.isFinite ? evalTimeoutSeconds : 3.0
+            let clamped = min(max(sanitized, 0.5), 60.0)
             if clamped != evalTimeoutSeconds {
                 evalTimeoutSeconds = clamped
                 return
@@ -199,7 +200,8 @@ public final class ScalarSettings {
 
     public var glassIntensity: Double {
         didSet {
-            let clamped = min(max(glassIntensity, 0.0), 1.0)
+            let sanitized = glassIntensity.isFinite ? glassIntensity : 0.72
+            let clamped = min(max(sanitized, 0.0), 1.0)
             if clamped != glassIntensity {
                 glassIntensity = clamped
                 return
@@ -210,7 +212,8 @@ public final class ScalarSettings {
 
     public var mathFontSize: Double {
         didSet {
-            let clamped = min(max(mathFontSize, 10.0), 32.0)
+            let sanitized = mathFontSize.isFinite ? mathFontSize : 18.0
+            let clamped = min(max(sanitized, 10.0), 32.0)
             if clamped != mathFontSize {
                 mathFontSize = clamped
                 return
@@ -248,13 +251,15 @@ public final class ScalarSettings {
         self.defaults = userDefaults
 
         if userDefaults.object(forKey: Keys.globalHotkeyKeyCode) != nil {
-            self.globalHotkeyKeyCode = UInt32(max(0, userDefaults.integer(forKey: Keys.globalHotkeyKeyCode)))
+            let raw = userDefaults.integer(forKey: Keys.globalHotkeyKeyCode)
+            self.globalHotkeyKeyCode = UInt32(min(max(0, raw), Int(UInt32.max)))
         } else {
             self.globalHotkeyKeyCode = Self.defaultHotkeyKeyCode
         }
 
         if userDefaults.object(forKey: Keys.globalHotkeyModifiers) != nil {
-            self.globalHotkeyModifiers = UInt32(max(0, userDefaults.integer(forKey: Keys.globalHotkeyModifiers)))
+            let raw = userDefaults.integer(forKey: Keys.globalHotkeyModifiers)
+            self.globalHotkeyModifiers = UInt32(min(max(0, raw), Int(UInt32.max)))
         } else {
             self.globalHotkeyModifiers = Self.defaultHotkeyModifiers
         }

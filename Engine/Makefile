@@ -23,12 +23,9 @@ INCLUDES := -isystem $(GMP_PREFIX)/include \
 LDFLAGS :=
 LIBS := $(GMP_PREFIX)/lib/libgmpxx.a $(GMP_PREFIX)/lib/libgmp.a
 
-# Optional Giac backend: auto-enable if USE_GIAC=1 or if libgiac is present and USE_GIAC != 0
-ifneq ($(wildcard $(GIAC_PREFIX)/include/giac/giac.h),)
-  USE_GIAC ?= 1
-else
-  USE_GIAC ?= 0
-endif
+# Optional Giac backend: explicit opt-in only (USE_GIAC=1) so builds stay reproducible
+# and never silently link Homebrew libgiac into shipped binaries.
+USE_GIAC ?= 0
 
 ifeq ($(USE_GIAC),1)
   CXXFLAGS += -DUSE_GIAC
@@ -50,17 +47,20 @@ SRCS := src/ast.cpp \
         src/main.cpp
 
 OBJS := $(SRCS:src/%.cpp=build/%.o) build/yyjson.o
+DEPS := $(SRCS:src/%.cpp=build/%.d)
 TARGET := scalar-engine
 
-.PHONY: all clean test
+.PHONY: all clean test asan
 
 all: $(TARGET)
 
 $(TARGET): $(OBJS)
 	$(CXX) $(CXXFLAGS) $(OBJS) -o $(TARGET) $(LDFLAGS) $(LIBS)
 
-build/%.o: src/%.cpp src/*.hpp | build
-	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
+build/%.o: src/%.cpp | build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -MMD -MP -c $< -o $@
+
+-include $(DEPS)
 
 build/yyjson.o: $(YYJSON_DIR)/yyjson.c $(YYJSON_DIR)/yyjson.h | build
 	$(CC) -std=c11 -O3 $(ARCH_FLAGS) -c $< -o $@
@@ -70,6 +70,11 @@ build:
 
 test: $(TARGET)
 	./test_engine.sh
+
+asan:
+	$(MAKE) clean
+	$(MAKE) CXXFLAGS="-std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wno-unused-parameter $(ARCH_FLAGS)" test
+	$(MAKE) clean all
 
 clean:
 	rm -rf build $(TARGET)

@@ -1,9 +1,11 @@
 #include "ast.hpp"
+#include "cancel.hpp"
 #include "numeric_ops.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <set>
 
 namespace scalar {
 
@@ -152,10 +154,14 @@ int exprCompare(const ExprPtr& a, const ExprPtr& b) {
             if (a->rat < b->rat) return -1;
             if (a->rat > b->rat) return 1;
             return 0;
-        case ExprKind::Real:
+        case ExprKind::Real: {
+            bool aNan = std::isnan(a->realVal);
+            bool bNan = std::isnan(b->realVal);
+            if (aNan || bNan) return (aNan == bNan) ? 0 : (aNan ? -1 : 1);
             if (a->realVal < b->realVal) return -1;
             if (a->realVal > b->realVal) return 1;
             return 0;
+        }
         case ExprKind::Symbol:
             if (a->name < b->name) return -1;
             if (a->name > b->name) return 1;
@@ -359,19 +365,30 @@ ExprPtr substituteVars(const ExprPtr& e, const std::map<std::string, ExprPtr>& v
                                 e->name == "solve" || e->name == "limit" || e->name == "taylor" ||
                                 e->name == "series" || e->name == "sum" || e->name == "prod" ||
                                 e->name == "partfrac" || e->name == "laplace" || e->name == "ilaplace");
-            if (hasBoundVar && e->args.size() >= 2 && e->args[1]->kind == ExprKind::Symbol) {
+            if (hasBoundVar && e->args.size() >= 2 &&
+                (e->args[1]->kind == ExprKind::Symbol ||
+                 (e->name == "solve" && e->args[1]->kind == ExprKind::List))) {
                 const bool isLaplace = (e->name == "laplace" || e->name == "ilaplace");
+                std::set<std::string> boundNames;
+                if (e->args[1]->kind == ExprKind::Symbol) {
+                    boundNames.insert(e->args[1]->name);
+                } else {
+                    for (const auto& v : e->args[1]->args) {
+                        if (v && v->kind == ExprKind::Symbol) boundNames.insert(v->name);
+                    }
+                }
+                if (e->args.size() >= 3 && isLaplace && e->args[2]->kind == ExprKind::Symbol) {
+                    boundNames.insert(e->args[2]->name);
+                }
                 std::map<std::string, ExprPtr> localVars;
                 const std::map<std::string, ExprPtr>* inner = &vars;
-                bool shadows = vars.count(e->args[1]->name) > 0 ||
-                               (e->args.size() >= 3 && isLaplace && e->args[2]->kind == ExprKind::Symbol &&
-                                vars.count(e->args[2]->name) > 0);
+                bool shadows = false;
+                for (const auto& bn : boundNames) {
+                    if (vars.count(bn) > 0) { shadows = true; break; }
+                }
                 if (shadows) {
                     localVars = vars;
-                    localVars.erase(e->args[1]->name);
-                    if (e->args.size() >= 3 && isLaplace && e->args[2]->kind == ExprKind::Symbol) {
-                        localVars.erase(e->args[2]->name);
-                    }
+                    for (const auto& bn : boundNames) localVars.erase(bn);
                     inner = &localVars;
                 }
                 size_t i = 0;
@@ -440,8 +457,10 @@ ExprPtr expandUserFuncs(const ExprPtr& e, const std::map<std::string, UserFuncDe
 
 static bool evalComplexImpl(const ExprPtr& e, const std::string* varName,
                             std::complex<double> varVal, const EvalContext& ctx,
-                            std::complex<double>& out) {
-    if (!e) return false;
+                            std::complex<double>& out,
+                            std::set<std::string>& resolving, int depth) {
+    if (!e || depth > 256) return false;
+    checkCancel();
     switch (e->kind) {
         case ExprKind::Rational:
             out = std::complex<double>(e->rat.get_d(), 0.0);
@@ -463,7 +482,10 @@ static bool evalComplexImpl(const ExprPtr& e, const std::string* varName,
             }
             auto it = ctx.vars.find(e->name);
             if (it != ctx.vars.end()) {
-                return evalComplexImpl(it->second, varName, varVal, ctx, out);
+                if (!resolving.insert(e->name).second) return false;
+                bool ok = evalComplexImpl(it->second, varName, varVal, ctx, out, resolving, depth + 1);
+                resolving.erase(e->name);
+                return ok;
             }
             return false;
         }
@@ -471,7 +493,7 @@ static bool evalComplexImpl(const ExprPtr& e, const std::string* varName,
             std::complex<double> acc(0.0, 0.0);
             for (const auto& a : e->args) {
                 std::complex<double> v;
-                if (!evalComplexImpl(a, varName, varVal, ctx, v)) return false;
+                if (!evalComplexImpl(a, varName, varVal, ctx, v, resolving, depth + 1)) return false;
                 acc += v;
             }
             out = acc;
@@ -481,7 +503,7 @@ static bool evalComplexImpl(const ExprPtr& e, const std::string* varName,
             std::complex<double> acc(1.0, 0.0);
             for (const auto& a : e->args) {
                 std::complex<double> v;
-                if (!evalComplexImpl(a, varName, varVal, ctx, v)) return false;
+                if (!evalComplexImpl(a, varName, varVal, ctx, v, resolving, depth + 1)) return false;
                 acc *= v;
             }
             out = acc;
@@ -489,8 +511,8 @@ static bool evalComplexImpl(const ExprPtr& e, const std::string* varName,
         }
         case ExprKind::Pow: {
             std::complex<double> b, p;
-            if (!evalComplexImpl(e->args[0], varName, varVal, ctx, b)) return false;
-            if (!evalComplexImpl(e->args[1], varName, varVal, ctx, p)) return false;
+            if (!evalComplexImpl(e->args[0], varName, varVal, ctx, b, resolving, depth + 1)) return false;
+            if (!evalComplexImpl(e->args[1], varName, varVal, ctx, p, resolving, depth + 1)) return false;
             out = numops::applyPow(b, p);
             return true;
         }
@@ -499,14 +521,14 @@ static bool evalComplexImpl(const ExprPtr& e, const std::string* varName,
             double radToDeg = ctx.degMode ? (180.0 / PI) : 1.0;
             if (e->args.size() == 1) {
                 std::complex<double> z;
-                if (!evalComplexImpl(e->args[0], varName, varVal, ctx, z)) return false;
+                if (!evalComplexImpl(e->args[0], varName, varVal, ctx, z, resolving, depth + 1)) return false;
                 int id = numops::func1Id(e->name);
                 if (id < 0) return false;
                 return numops::applyFunc1(id, z, degToRad, radToDeg, out);
             } else if (e->args.size() == 2) {
                 std::complex<double> a, b;
-                if (!evalComplexImpl(e->args[0], varName, varVal, ctx, a) ||
-                    !evalComplexImpl(e->args[1], varName, varVal, ctx, b)) {
+                if (!evalComplexImpl(e->args[0], varName, varVal, ctx, a, resolving, depth + 1) ||
+                    !evalComplexImpl(e->args[1], varName, varVal, ctx, b, resolving, depth + 1)) {
                     return false;
                 }
                 int id = numops::func2Id(e->name);
@@ -522,12 +544,14 @@ static bool evalComplexImpl(const ExprPtr& e, const std::string* varName,
 }
 
 bool evalComplex(const ExprPtr& e, const EvalContext& ctx, std::complex<double>& out) {
-    return evalComplexImpl(e, nullptr, {0.0, 0.0}, ctx, out);
+    std::set<std::string> resolving;
+    return evalComplexImpl(e, nullptr, {0.0, 0.0}, ctx, out, resolving, 0);
 }
 
 bool evalComplexWithVar(const ExprPtr& e, const std::string& var, std::complex<double> val,
                         const EvalContext& ctx, std::complex<double>& out) {
-    return evalComplexImpl(e, &var, val, ctx, out);
+    std::set<std::string> resolving;
+    return evalComplexImpl(e, &var, val, ctx, out, resolving, 0);
 }
 
 } // namespace scalar

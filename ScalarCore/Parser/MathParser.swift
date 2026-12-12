@@ -193,7 +193,10 @@ public struct MathParser: Sendable {
         options: ParserOptions,
         wasAutoBalanced: Bool
     ) -> ParsedQuery? {
-        guard let (lhsRaw, targetRaw) = splitTopLevelKeyword(in: s, keywords: [" to ", " in "]) else {
+        // Prefer " to " across the entire expression before " in ", so "10 in to cm" doesn't split on " in " (inches).
+        let splitResult = splitTopLevelKeyword(in: s, keywords: [" to "])
+            ?? splitTopLevelKeyword(in: s, keywords: [" in "])
+        guard let (lhsRaw, targetRaw) = splitResult else {
             return nil
         }
         let target = targetRaw.trimmingCharacters(in: .whitespaces)
@@ -897,7 +900,30 @@ public struct MathParser: Sendable {
                 if after == s.endIndex { return nil }
                 let nextChar = s[after]
                 if nextChar.isWhitespace || nextChar == "(" || nextChar == "[" {
-                    return String(s[after...]).trimmingCharacters(in: .whitespaces)
+                    let rest = String(s[after...]).trimmingCharacters(in: .whitespaces)
+                    // For function-call syntax (`factor(...)` with '(' directly attached, no space),
+                    // only treat as a top-level command if the closing ')' ends the expression
+                    // (so `factor(x^2 - 1) + 1` or `det(A) * det(B)` falls through to normal expression parsing,
+                    // while space-separated command syntax like `expand (x+1)^3` still applies to the full rest).
+                    if nextChar == "(" {
+                        var depth = 0
+                        var matchingEnd: String.Index?
+                        for idx in rest.indices {
+                            let ch = rest[idx]
+                            if ch == "(" { depth += 1 }
+                            else if ch == ")" {
+                                depth -= 1
+                                if depth == 0 {
+                                    matchingEnd = idx
+                                    break
+                                }
+                            }
+                        }
+                        if let endIdx = matchingEnd, rest.index(after: endIdx) != rest.endIndex {
+                            return nil
+                        }
+                    }
+                    return rest
                 }
             }
         }
@@ -1025,6 +1051,8 @@ internal enum UnitConverter {
         // Frequency / Angular frequency (base: Hz)
         "hz": UnitDef(dimension: "freq", toSI: 1.0),
         "khz": UnitDef(dimension: "freq", toSI: 1e3),
+        "mHz": UnitDef(dimension: "freq", toSI: 1e-3),
+        "MHz": UnitDef(dimension: "freq", toSI: 1e6),
         "mhz": UnitDef(dimension: "freq", toSI: 1e6),
         "ghz": UnitDef(dimension: "freq", toSI: 1e9),
         "rad/s": UnitDef(dimension: "freq", toSI: 1.0 / (2.0 * Double.pi)),
@@ -1036,13 +1064,21 @@ internal enum UnitConverter {
 
         // Power (base: W)
         "w": UnitDef(dimension: "power", toSI: 1.0),
+        "uW": UnitDef(dimension: "power", toSI: 1e-6),
+        "uw": UnitDef(dimension: "power", toSI: 1e-6),
+        "mW": UnitDef(dimension: "power", toSI: 1e-3),
         "mw": UnitDef(dimension: "power", toSI: 1e-3),
         "kw": UnitDef(dimension: "power", toSI: 1e3),
+        "MW": UnitDef(dimension: "power", toSI: 1e6),
+        "GW": UnitDef(dimension: "power", toSI: 1e9),
+        "gw": UnitDef(dimension: "power", toSI: 1e9),
         "hp": UnitDef(dimension: "power", toSI: 745.699872),
 
         // Energy (base: J)
         "j": UnitDef(dimension: "energy", toSI: 1.0),
         "kj": UnitDef(dimension: "energy", toSI: 1e3),
+        "MJ": UnitDef(dimension: "energy", toSI: 1e6),
+        "mJ": UnitDef(dimension: "energy", toSI: 1e-3),
         "cal": UnitDef(dimension: "energy", toSI: 4.184),
         "kcal": UnitDef(dimension: "energy", toSI: 4184.0),
         "wh": UnitDef(dimension: "energy", toSI: 3600.0),
@@ -1051,8 +1087,12 @@ internal enum UnitConverter {
 
         // Pressure (base: Pa)
         "pa": UnitDef(dimension: "pressure", toSI: 1.0),
+        "mPa": UnitDef(dimension: "pressure", toSI: 1e-3),
         "kpa": UnitDef(dimension: "pressure", toSI: 1e3),
+        "MPa": UnitDef(dimension: "pressure", toSI: 1e6),
         "mpa": UnitDef(dimension: "pressure", toSI: 1e6),
+        "GPa": UnitDef(dimension: "pressure", toSI: 1e9),
+        "gpa": UnitDef(dimension: "pressure", toSI: 1e9),
         "bar": UnitDef(dimension: "pressure", toSI: 1e5),
         "atm": UnitDef(dimension: "pressure", toSI: 101325.0),
         "psi": UnitDef(dimension: "pressure", toSI: 6894.757293168)
@@ -1094,19 +1134,27 @@ internal enum UnitConverter {
         if fLower == "k" && (tLower == "c" || tLower == "degc") {
             return "(\(valCanonical)) - 273.15"
         }
+        if (fLower == "f" || fLower == "degf") && tLower == "k" {
+            return "((\(valCanonical)) - 32)*5/9 + 273.15"
+        }
+        if fLower == "k" && (tLower == "f" || tLower == "degf") {
+            return "((\(valCanonical)) - 273.15)*9/5 + 32"
+        }
 
-        // dBm <-> W / mW
-        if fLower == "dbm" && tLower == "mw" {
-            return "10^((\(valCanonical))/10)"
+        // dBm <-> W / mW / kW / MW (case-sensitive on mW vs MW)
+        if fLower == "dbm" {
+            if from == "dBm" || fLower == "dbm" {
+                if to == "mW" || to == "mw" { return "10^((\(valCanonical))/10)" }
+                if tLower == "w" { return "10^(((\(valCanonical)) - 30)/10)" }
+                if tLower == "kw" { return "10^(((\(valCanonical)) - 60)/10)" }
+                if to == "MW" { return "10^(((\(valCanonical)) - 90)/10)" }
+            }
         }
-        if fLower == "dbm" && tLower == "w" {
-            return "10^(((\(valCanonical)) - 30)/10)"
-        }
-        if fLower == "mw" && tLower == "dbm" {
-            return "10*log10(\(valCanonical))"
-        }
-        if fLower == "w" && tLower == "dbm" {
-            return "10*log10(\(valCanonical)) + 30"
+        if tLower == "dbm" {
+            if from == "mW" || from == "mw" { return "10*log10(\(valCanonical))" }
+            if fLower == "w" { return "10*log10(\(valCanonical)) + 30" }
+            if fLower == "kw" { return "10*log10(\(valCanonical)) + 60" }
+            if from == "MW" { return "10*log10(\(valCanonical)) + 90" }
         }
 
         // Linear table lookup

@@ -24,7 +24,7 @@ public enum ScalarNumberFormatter {
         if value.isNaN { return "NaN" }
         if value.isInfinite { return value > 0 ? "∞" : "-∞" }
         let sigFigs = min(max(precision, 1), 15)
-        if value == 0.0 || abs(value) < 1e-300 {
+        if value == 0.0 {
             return "0"
         }
 
@@ -48,8 +48,10 @@ public enum ScalarNumberFormatter {
         // Handle rounding boundary (e.g. 999.9999 -> 1000 -> bump to next 10^3)
         let roundedCheck = roundToSignificantDigits(scaled, digits: sigFigs)
         if roundedCheck >= 1000.0 {
-            scaled /= 1000.0
+            scaled = roundedCheck / 1000.0
             engExp += 3
+        } else {
+            scaled = roundedCheck
         }
 
         let mantissa = formatSignificantDigits(scaled, digits: sigFigs, trimTrailingZeros: trimTrailingZeros)
@@ -70,8 +72,10 @@ public enum ScalarNumberFormatter {
 
         let roundedCheck = roundToSignificantDigits(scaled, digits: sigFigs)
         if roundedCheck >= 10.0 {
-            scaled /= 10.0
+            scaled = roundedCheck / 10.0
             exp += 1
+        } else {
+            scaled = roundedCheck
         }
 
         let mantissa = formatSignificantDigits(scaled, digits: sigFigs, trimTrailingZeros: trimTrailingZeros)
@@ -84,14 +88,16 @@ public enum ScalarNumberFormatter {
             return formatScientific(value, sigFigs: sigFigs, trimTrailingZeros: trimTrailingZeros)
         }
         let sign = value < 0 ? "-" : ""
-        return "\(sign)\(formatSignificantDigits(absVal, digits: sigFigs, trimTrailingZeros: trimTrailingZeros))"
+        let rounded = roundToSignificantDigits(absVal, digits: sigFigs)
+        return "\(sign)\(formatSignificantDigits(rounded, digits: sigFigs, trimTrailingZeros: trimTrailingZeros))"
     }
 
     private static func roundToSignificantDigits(_ value: Double, digits: Int) -> Double {
-        guard value > 0 else { return 0 }
-        let d = ceil(log10(value))
+        guard value > 0, value.isFinite else { return value }
+        let d = floor(log10(value)) + 1.0
         let power = Double(digits) - d
         let magnitude = pow(10.0, power)
+        guard magnitude.isFinite, magnitude > 0 else { return value }
         return (value * magnitude).rounded() / magnitude
     }
 
@@ -126,10 +132,12 @@ public enum ScalarNumberFormatter {
         style: NumberFormatStyle = .engineering,
         precision: Int = 6
     ) -> String {
-        let eps = 1e-12
+        if real.isNaN || imag.isNaN { return "NaN" }
         let u = imagUnit.rawValue
-        let hasReal = abs(real) > eps
-        let hasImag = abs(imag) > eps
+        let scale = max(abs(real), abs(imag))
+        let relEps = scale * 1e-12
+        let hasReal = abs(real) > relEps && real != 0.0
+        let hasImag = abs(imag) > relEps && imag != 0.0
 
         if !hasReal && !hasImag {
             return "0"
@@ -137,17 +145,24 @@ public enum ScalarNumberFormatter {
         if !hasImag {
             return format(real, style: style, precision: precision)
         }
-        if !hasReal {
-            if abs(abs(imag) - 1.0) <= eps {
-                return imag < 0 ? "-\(u)" : u
+        func formatImagPart(_ val: Double) -> String {
+            if abs(abs(val) - 1.0) <= 1e-12 {
+                return val < 0 ? "-\(u)" : u
             }
-            return "\(format(imag, style: style, precision: precision))\(u)"
+            let numStr = format(val, style: style, precision: precision)
+            // Separate SI prefix letter from imaginary unit (e.g. "4 k j" instead of "4 kj")
+            if let last = numStr.last, last.isLetter || last == "µ" {
+                return "\(numStr) \(u)"
+            }
+            return "\(numStr)\(u)"
+        }
+        if !hasReal {
+            return formatImagPart(imag)
         }
 
         let rStr = format(real, style: style, precision: precision)
         let sign = imag >= 0 ? " + " : " - "
-        let absImag = abs(imag)
-        let iStr = abs(absImag - 1.0) <= eps ? u : "\(format(absImag, style: style, precision: precision))\(u)"
+        let iStr = formatImagPart(abs(imag))
         return "\(rStr)\(sign)\(iStr)"
     }
 

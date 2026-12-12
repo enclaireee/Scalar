@@ -119,6 +119,11 @@ internal struct RecursiveDescentParser {
                 if isExpressionEnd(current.kind) { return lhs }
                 let rhs = parsePolar()
                 lhs = .binary(.divide, lhs, rhs)
+            case .percent:
+                advance()
+                if isExpressionEnd(current.kind) { return lhs }
+                let rhs = parsePolar()
+                lhs = .binary(.modulo, lhs, rhs)
             default:
                 if canStartImplicitMultiplication(current.kind) {
                     let rhs = parsePolar()
@@ -224,8 +229,10 @@ internal struct RecursiveDescentParser {
             // Constants
             if lower == "pi" { return .constant("pi") }
             if lower == "inf" || lower == "infinity" { return .constant("inf") }
-            if rawName == "e" { return .constant("e") }
-            if rawName == options.imagUnit.rawValue { return .constant(options.imagUnit.rawValue) }
+            if rawName == "e" && !options.knownVariables.contains("e") { return .constant("e") }
+            if rawName == options.imagUnit.rawValue && !options.knownVariables.contains(rawName) {
+                return .constant(options.imagUnit.rawValue)
+            }
 
             // Subscripted base logarithm: log_2(8), log_10(100), log_3(27), log_b(x), log_2 8
             if lower.hasPrefix("log_") && rawName.count > 4 && !options.knownFunctions.contains(rawName) {
@@ -453,8 +460,11 @@ internal struct RecursiveDescentParser {
     }
 
     private func isLikelyFunctionName(_ name: String) -> Bool {
+        if options.knownVariables.contains(name) && !options.knownFunctions.contains(name) {
+            return false
+        }
         // Common math/EE function names (NOT x, y, z, t, s, a, b, c, R, C, L which are usually variables in implicit mult like x(x+1))
-        let fnNames: Set<String> = ["f", "g", "h", "H", "G", "F", "T", "Z", "Y", "V", "I", "P", "X", "u", "v", "y"]
+        let fnNames: Set<String> = ["f", "g", "h", "H", "G", "F", "T", "Z", "Y", "V", "I", "P", "X", "u", "v"]
         if fnNames.contains(name) { return true }
         return name.count >= 2 && !Lexer.knownConstants.contains(name.lowercased())
     }

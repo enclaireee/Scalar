@@ -208,24 +208,37 @@ BodeResult computeBode(const ExprPtr& e, const std::string& var,
             throw std::runtime_error("Cannot evaluate transfer function numerically across frequency sweep");
         }
         double mag = std::abs(H);
-        double db = (mag > 1e-300) ? (20.0 * std::log10(mag)) : -300.0;
-        double ph = std::arg(H) * 180.0 / PI;
-
-        // Unwrap phase continuously
-        if (hasPrev) {
-            while (ph - prevPhase > 180.0) ph -= 360.0;
-            while (ph - prevPhase < -180.0) ph += 360.0;
+        double db;
+        if (!std::isfinite(mag)) {
+            db = std::isnan(mag) ? std::numeric_limits<double>::quiet_NaN() : 300.0;
+        } else {
+            db = (mag > 1e-300) ? (20.0 * std::log10(mag)) : -300.0;
         }
-        prevPhase = ph;
-        hasPrev = true;
+        double ph = (std::isfinite(H.real()) && std::isfinite(H.imag()) && mag > 0.0)
+                        ? (std::arg(H) * 180.0 / PI)
+                        : std::numeric_limits<double>::quiet_NaN();
+
+        // Unwrap phase continuously without letting a NaN pole sample poison subsequent frequencies
+        if (std::isfinite(ph)) {
+            if (hasPrev) {
+                while (ph - prevPhase > 180.0) ph -= 360.0;
+                while (ph - prevPhase < -180.0) ph += 360.0;
+            }
+            prevPhase = ph;
+            hasPrev = true;
+        }
 
         res.freqs.push_back(f);
         res.magDb.push_back(db);
         res.phaseDeg.push_back(ph);
     }
 
-    // Estimate -3 dB cutoff frequency relative to passband peak (or DC gain)
-    double maxDb = *std::max_element(res.magDb.begin(), res.magDb.end());
+    // Estimate -3 dB cutoff frequency relative to passband peak (ignoring non-finite samples)
+    double maxDb = -std::numeric_limits<double>::infinity();
+    for (double d : res.magDb) {
+        if (std::isfinite(d) && d > maxDb) maxDb = d;
+    }
+    if (!std::isfinite(maxDb)) return res;
     double targetDb = maxDb - 3.0102999566; // -3 dB (1/sqrt(2))
     for (int i = 0; i + 1 < samples; ++i) {
         double d0 = res.magDb[i] - targetDb;
