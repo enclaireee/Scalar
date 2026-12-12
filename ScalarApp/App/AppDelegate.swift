@@ -493,7 +493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.title = "Settings"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.minSize = NSSize(width: 700, height: 480)
+        window.minSize = NSSize(width: SettingsView.minimumWidth, height: SettingsView.minimumHeight)
         window.isMovableByWindowBackground = false
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed

@@ -103,10 +103,10 @@ of icon tiles and held keys. There is no free-floating orange haze behind conten
 
 | Piece | Where | How |
 | --- | --- | --- |
-| `ScalarAmbientLight` | Behind the welcome tour, Workbench, Settings, About, Update | One neutral light from above: a faint white sheen and a slightly deeper floor. Never coloured |
+| `ScalarAmbientLight` | Behind the welcome tour, Workbench, About, Update | One neutral light from above: a faint white sheen and a slightly deeper floor. Never coloured |
 | `ScalarCastLight` | Inside the Quick Bar glass | The warm light the molten ƒ throws into the glass from where it sits: an orange core and a wide amber edge, capped so tertiary text keeps 4.5:1 |
 | `ScalarMoltenGlow` | Under the 3D ƒ and the icon in About and Update | The website's `molten-glow`: a strong core and a wide faint edge |
-| `scalarRaised` | Setting groups and inspector sections (`.flush`: rim and contact shadow, no drop), cards and the menu bar mock | The website's `glass`: translucent glass (78% at the top, 58% below), a 135° specular rim, a 0.5pt edge and a shade along the foot. It sits on a neutral contact shadow and a long soft drop, cut out under the glass so they never show through. Selected: a molten rim, and the glass throws orange light |
+| `scalarRaised` | Inspector and About sections (`.flush`: rim and contact shadow, no drop), cards and the menu bar mock | The website's `glass`: translucent glass (78% at the top, 58% below), a 135° specular rim, a 0.5pt edge and a shade along the foot. It sits on a neutral contact shadow and a long soft drop, cut out under the glass so they never show through. Selected: a molten rim, and the glass throws orange light |
 | `scalarGlassChip` | Example chips in the welcome tour | The website's `glass-chip`: surface at 55%, a strong hairline, a top rim |
 | `scalarWell` | Math previews, the shortcut keys in About, the Reference search field | The well colour with a neutral inner shadow along the top edge |
 | `scalarInputField` | Plot range fields, the update feed URL | A surface field with a strong hairline. Focused: a molten ring and a soft halo |
@@ -132,8 +132,8 @@ breathe, and every control is a standard one the user already knows.
 
 | Component | Where | How |
 | --- | --- | --- |
-| `ScalarSection` | Settings, Inspector, About | A title in ink above one flush glass card, with an optional footnote below |
-| `ScalarRow`, `ScalarToggleRow`, `ScalarRowDivider` | Settings, About | A label with a caption that says what the setting does, and its control on the trailing edge. Dividers are inset from the leading edge. A row whose text matches the Settings search takes the accent wash |
+| `ScalarSection` | Inspector, About | A title in ink above one flush glass card, with an optional footnote below |
+| `ScalarRow`, `ScalarToggleRow`, `ScalarRowDivider` | About | A label with an optional caption, and its control on the trailing edge. Dividers are inset from the leading edge |
 | `ScalarSegmentedControl` | Angle unit, imaginary unit, plot type | The selected segment holds the accent wash and its label is set in `accentText`; the light slides between segments. `.inset` on cards, `.glass` on the canvas |
 | `ScalarStepper` | Significant digits | − value + on a recessed track, adjustable with VoiceOver |
 | `ScalarButtonStyle` | Every secondary action | A glass chip capsule with an ink label. `.destructive` sets the label in red. The one primary action on a screen stays `ScalarProminentButtonStyle` |
@@ -141,11 +141,25 @@ breathe, and every control is a standard one the user already knows.
 | `ScalarModeToggle` | Quick Bar, Workbench toolbar | The RAD and j toggles on one Liquid Glass capsule |
 | `ScalarEmptyState` | History, Inspector, plots, Reference | A quiet symbol, a short title, and one line that says what to do next |
 
-**Settings.** The sidebar is a pane of Liquid Glass floating 8pt inside the window on macOS 26,
-as in System Settings, and the standard vibrant sidebar before that. Its search field (⌘F)
-filters the pages and lights up every matching row. The page title sits in the toolbar band, level
-with the window controls. Pop-up menus stay native and are tinted ink, so the menu chevron never
-turns orange.
+**Settings.** Settings is set like a component datasheet, not a stack of cards. Each group is a
+table on the bare canvas: its title in ink, a 1pt rule in ink at 78%, then one row per parameter,
+each closed by a hairline. Every page shares two columns, so labels and controls line up from
+top to bottom: the parameter name in a 152pt column, the control 16pt to its right, and, only
+where the name doesn't say it all, one line of secondary ink under the control. Notes for a whole
+group sit under the value column. There is no glass, ambient light or shadow on the content.
+
+Math & EE opens on **Preview**: four inputs an engineer types every day (`sin(30)`, `sqrt(-4)`,
+`4.7k || 10k`, an RC cutoff) answered as decimals with the current settings, in SF Mono. Each
+line exercises a different group below it, and an answer rolls to its new value when a setting
+changes. It's the one moving part of the window.
+
+The sidebar is a plain contents list (page names, no symbols) on a pane of Liquid Glass floating
+8pt inside the window on macOS 26, as in System Settings, and the standard vibrant sidebar before
+that. The current page takes the accent wash. Its search field (⌘F) filters the pages and lights
+up every matching row. The page title sits in the toolbar band, level with the window controls.
+Pop-up menus stay native and are tinted ink, so the menu chevron never turns orange. The
+components (`SpecSection`, `SpecRow`, `SpecToggle`, `SpecPreviewRow`) are private to
+`SettingsView.swift`.
 
 ## Plots
 
