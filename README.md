@@ -151,12 +151,16 @@ Scalar understands natural mathematical and engineering notation out of the box.
 | --- | --- |
 | <kbd>⌥</kbd> <kbd>Space</kbd> | Toggle Scalar Quick Mode from anywhere *(customizable in Settings)* |
 | <kbd>⌘</kbd> <kbd>↩</kbd> | Switch between Quick Mode and Comprehensive Workbench |
-| <kbd>Esc</kbd> | Dismiss Quick Mode |
-| <kbd>⌘</kbd> <kbd>1</kbd> – <kbd>⌘</kbd> <kbd>3</kbd> | Run contextual Quick Action pills (*Plot*, *Factor*, *Simplify*, *Bode*, etc.) |
-| <kbd>⌘</kbd> <kbd>C</kbd> | Copy plain result |
+| <kbd>↩</kbd> | Copy the answer, save it to History and close Quick Mode |
+| <kbd>↑</kbd> / <kbd>↓</kbd> | Step through History in an empty Quick Mode bar |
+| <kbd>Esc</kbd> | Dismiss Quick Mode (the answer is still saved to History) |
+| <kbd>⌘</kbd> <kbd>1</kbd> – <kbd>⌘</kbd> <kbd>3</kbd> | Run the contextual Quick Action pills, left to right (*Plot*, *Factor*, *Simplify*, *Bode*, etc.) |
+| <kbd>⌘</kbd> <kbd>C</kbd> | Copy plain result (or the selected text, when you've selected some) |
 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>C</kbd> | Copy LaTeX formula |
 | <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>C</kbd> | Copy decimal approximation |
 | <kbd>⌘</kbd> <kbd>T</kbd> | Open a new Scratchpad sheet *(Workbench)* |
+| <kbd>⌘</kbd> <kbd>⌫</kbd> | Clear to the start of the line; on an empty line, delete it *(Workbench)* |
+| <kbd>⌘</kbd> <kbd>Z</kbd> | Undo typing, a deleted line, a closed or cleared sheet, or removed History *(Workbench)* |
 | <kbd>⌘</kbd> <kbd>,</kbd> | Open Scalar Settings |
 
 ---

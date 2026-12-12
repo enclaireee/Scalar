@@ -21,6 +21,32 @@ struct CoreModelsAndClientTests {
         #expect(ScalarNumberFormatter.format(0.0, style: .engineering) == "0")
     }
 
+    @Test("Solutions and systems get decimals in the user's number style")
+    func testNumericItemsFormatting() throws {
+        let json = #"""
+        {"id": 7, "ok": true, "exact": "[x = 5/3, y = 2/3]", "latex": "", "numeric": "[x = 1.66667, y = 0.666667]",
+         "numericValue": null, "imagValue": 0.0, "isComplex": false, "polar": null, "bases": null,
+         "numericItems": [{"name": "x", "re": 1.6666666666666667, "im": 0.0}, {"name": "y", "re": 0.6666666666666666, "im": 0.0}],
+         "kind": "expression", "plotHint": "none", "elapsedMs": 0.1, "error": null}
+        """#
+        let res = try JSONDecoder().decode(EvalResult.self, from: Data(json.utf8))
+        let items = try #require(res.numericItems)
+        #expect(ScalarNumberFormatter.formatNumericItems(items, style: .standard, precision: 4) == "x = 1.667, y = 0.6667")
+        #expect(ScalarNumberFormatter.formatNumericItems(items, style: .standard, precision: 4, relation: "≈") == "x ≈ 1.667, y ≈ 0.6667")
+
+        let roots = [NumericItem(re: 2.3660254037844384), NumericItem(re: 0.6339745962155614)]
+        #expect(ScalarNumberFormatter.formatNumericItems(roots, style: .standard, precision: 4) == "2.366, 0.634")
+
+        let complexRoots = [NumericItem(re: -0.5, im: 0.8660254037844386), NumericItem(re: -0.5, im: -0.8660254037844386)]
+        #expect(ScalarNumberFormatter.formatNumericItems(complexRoots, imagUnit: .j, style: .standard, precision: 3) == "-0.5 + 0.866j, -0.5 - 0.866j")
+
+        #expect(ScalarNumberFormatter.formatNumericItems([]) == nil)
+
+        // Older engines send no `numericItems` at all.
+        let legacy = #"{"id": 8, "ok": true, "exact": "[3, 2]", "kind": "expression"}"#
+        #expect(try JSONDecoder().decode(EvalResult.self, from: Data(legacy.utf8)).numericItems == nil)
+    }
+
     @Test("Complex, Polar, dB, and Integer base formatting")
     func testEEFormatting() {
         #expect(ScalarNumberFormatter.formatComplex(real: 3, imag: 4, imagUnit: .j, style: .standard, precision: 4) == "3 + 4j")
@@ -499,6 +525,67 @@ struct CoreModelsAndClientTests {
         let reloaded = ScratchpadStore(storageURL: scratchURL)
         let reloadedSheet = try #require(reloaded.sheets.first(where: { $0.id == sheet.id }))
         #expect(reloadedSheet.lines.first(where: { $0.id == l3.id })?.lastRawValue == "338.6275")
+    }
+
+    @Test("Deleted lines, closed sheets and removed history entries can be restored for undo")
+    @MainActor
+    func testRestoreForUndo() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("ScalarUndo-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        // Lines: a middle line goes back where it was.
+        let store = ScratchpadStore(storageURL: tmpDir.appendingPathComponent("scratchpads.json"))
+        let sheet = store.addSheet(title: "Undo")
+        let l1 = ScratchpadLine(input: "R = 4.7k")
+        let l2 = ScratchpadLine(input: "C = 100n")
+        let l3 = ScratchpadLine(input: "1/(2*pi*R*C)")
+        store.updateLines(sheetID: sheet.id, lines: [l1, l2, l3])
+        store.deleteLine(sheetID: sheet.id, lineID: l2.id)
+        #expect(store.restoreLine(l2, at: 1, sheetID: sheet.id))
+        #expect(store.sheets.first(where: { $0.id == sheet.id })?.lines.map(\.id) == [l1.id, l2.id, l3.id])
+
+        // Lines: the last line is cleared in place, and restoring puts its text back.
+        let solo = store.addSheet(title: "Solo")
+        let only = ScratchpadLine(input: "10k || 10k")
+        store.updateLines(sheetID: solo.id, lines: [only])
+        store.deleteLine(sheetID: solo.id, lineID: only.id)
+        #expect(store.sheets.first(where: { $0.id == solo.id })?.lines.first?.input == "")
+        store.restoreLine(only, at: 0, sheetID: solo.id)
+        let soloLines = try #require(store.sheets.first(where: { $0.id == solo.id })?.lines)
+        #expect(soloLines.count == 1)
+        #expect(soloLines.first?.input == "10k || 10k")
+
+        // Sheets: a closed sheet returns to its tab position and becomes active.
+        let closed = try #require(store.sheets.first(where: { $0.id == sheet.id }))
+        let closedIdx = try #require(store.sheets.firstIndex(where: { $0.id == sheet.id }))
+        store.deleteSheet(id: sheet.id)
+        store.restoreSheet(closed, at: closedIdx)
+        #expect(store.sheets.firstIndex(where: { $0.id == sheet.id }) == closedIdx)
+        #expect(store.activeSheetID == sheet.id)
+
+        // Sheets: closing the only sheet leaves a placeholder, which restoring removes.
+        let lone = ScratchpadStore(storageURL: tmpDir.appendingPathComponent("lone.json"))
+        let loneSheet = try #require(lone.sheets.first)
+        lone.deleteSheet(id: loneSheet.id)
+        let placeholderID = try #require(lone.sheets.first?.id)
+        lone.restoreSheet(loneSheet, at: 0, replacingPlaceholder: placeholderID)
+        #expect(lone.sheets.map(\.id) == [loneSheet.id])
+
+        // History: deleted and cleared entries come back in order, pins intact.
+        let history = HistoryStore(storageURL: tmpDir.appendingPathComponent("history.json"))
+        let e1 = history.record(input: "1+1", canonicalExpr: "1+1", exact: "2", latex: "2")
+        let e2 = history.record(input: "2+2", canonicalExpr: "2+2", exact: "4", latex: "4")
+        let e3 = history.record(input: "3+3", canonicalExpr: "3+3", exact: "6", latex: "6")
+        history.togglePin(id: e1.id)
+        let deleted = try #require(history.delete(id: e2.id))
+        history.restore([deleted])
+        #expect(history.entries.map(\.id) == [e3.id, e2.id, e1.id])
+        let cleared = history.clearUnpinned()
+        #expect(history.entries.map(\.id) == [e1.id])
+        history.restore(cleared)
+        #expect(history.entries.map(\.id) == [e3.id, e2.id, e1.id])
+        #expect(history.entries.last?.isPinned == true)
     }
 
     @Test("ScratchpadLine decodes legacy JSON without optional fields and exports Markdown & LaTeX")

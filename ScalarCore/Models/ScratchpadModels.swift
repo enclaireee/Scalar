@@ -300,6 +300,23 @@ public final class ScratchpadStore {
         save()
     }
 
+    /// Puts a closed sheet back at `index`, for undo. Closing the only sheet leaves a fresh
+    /// placeholder sheet behind; pass its ID and it is removed again if it's still untouched.
+    public func restoreSheet(_ sheet: ScratchpadSheet, at index: Int, replacingPlaceholder placeholderID: UUID? = nil) {
+        guard !sheets.contains(where: { $0.id == sheet.id }) else {
+            activeSheetID = sheet.id
+            return
+        }
+        if let placeholderID,
+           let placeholderIdx = sheets.firstIndex(where: { $0.id == placeholderID }),
+           sheets[placeholderIdx].lines.allSatisfy({ $0.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            sheets.remove(at: placeholderIdx)
+        }
+        sheets.insert(sheet, at: min(max(index, 0), sheets.count))
+        activeSheetID = sheet.id
+        save()
+    }
+
     public func renameSheet(id: UUID, title: String) {
         guard let idx = sheets.firstIndex(where: { $0.id == id }) else { return }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -380,6 +397,22 @@ public final class ScratchpadStore {
         scheduleSave()
         let focusIdx = max(0, lineIdx - 1)
         return sheets[sheetIdx].lines[focusIdx].id
+    }
+
+    /// Puts a deleted line back at `index`, for undo. When the deleted line was the sheet's last
+    /// one, `deleteLine` cleared it in place instead of removing it; the snapshot then replaces it.
+    @discardableResult
+    public func restoreLine(_ line: ScratchpadLine, at index: Int, sheetID: UUID) -> Bool {
+        guard let sheetIdx = sheets.firstIndex(where: { $0.id == sheetID }) else { return false }
+        if let existingIdx = sheets[sheetIdx].lines.firstIndex(where: { $0.id == line.id }) {
+            sheets[sheetIdx].lines[existingIdx] = line
+        } else {
+            let target = min(max(index, 0), sheets[sheetIdx].lines.count)
+            sheets[sheetIdx].lines.insert(line, at: target)
+        }
+        sheets[sheetIdx].updatedAt = Date()
+        scheduleSave()
+        return true
     }
 
     public func moveLine(sheetID: UUID, fromIndex: Int, toIndex: Int) {

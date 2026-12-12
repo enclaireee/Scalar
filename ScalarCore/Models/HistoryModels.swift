@@ -105,13 +105,32 @@ public final class HistoryStore {
         save()
     }
 
-    public func delete(id: UUID) {
-        entries.removeAll { $0.id == id }
+    /// Deletes an entry and returns it, so it can be put back with `restore(_:)`.
+    @discardableResult
+    public func delete(id: UUID) -> HistoryEntry? {
+        guard let idx = entries.firstIndex(where: { $0.id == id }) else { return nil }
+        let removed = entries.remove(at: idx)
         save()
+        return removed
     }
 
-    public func clearUnpinned() {
+    /// Removes every unpinned entry and returns what was removed, so it can be put back.
+    @discardableResult
+    public func clearUnpinned() -> [HistoryEntry] {
+        let removed = entries.filter { !$0.isPinned }
         entries.removeAll { !$0.isPinned }
+        save()
+        return removed
+    }
+
+    /// Puts removed entries back in their original (newest-first) order, for undo.
+    /// Entries that are already present are left as they are.
+    public func restore(_ removed: [HistoryEntry]) {
+        let existing = Set(entries.map(\.id))
+        let missing = removed.filter { !existing.contains($0.id) }
+        guard !missing.isEmpty else { return }
+        entries = (entries + missing).sorted { $0.timestamp > $1.timestamp }
+        trimToLimit()
         save()
     }
 

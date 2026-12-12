@@ -400,6 +400,38 @@ c1 = json.loads(proc.stdout.readline())
 c2 = json.loads(proc.stdout.readline())
 check("cancel of a queued request answers it as cancelled", c1["error"] == "cancelled" and c2["id"] == 98 and c2["error"] == "cancelled", (c1, c2))
 
+# 15. Decimal readouts for results that aren't a single number
+r, _ = rpc({"id": 1500, "op": "eval", "expr": "solve(2*x^2 - 6*x + 3 = 0, x)"})
+items = r.get("numericItems") or []
+check("solve with irrational roots has decimal items",
+      r["ok"] and len(items) == 2 and abs(items[0]["re"] - 2.3660254) < 1e-6 and abs(items[1]["re"] - 0.6339746) < 1e-6
+      and r["numeric"] == "[2.36603, 0.633975]", r)
+
+r, _ = rpc({"id": 1501, "op": "eval", "expr": "solve([2*x + y = 4, x - y = 1], [x, y])"})
+items = r.get("numericItems") or []
+check("linear system with fractions has named decimal items",
+      r["ok"] and [i["name"] for i in items] == ["x", "y"] and abs(items[0]["re"] - 5/3) < 1e-12, r)
+
+r, _ = rpc({"id": 1502, "op": "eval", "expr": "solve(x^2 - 5*x + 6 = 0, x)"})
+check("whole-number roots add no decimals", r["ok"] and r["numeric"] is None and r.get("numericItems") is None, r)
+
+r, _ = rpc({"id": 1503, "op": "eval", "expr": "solve(x^2 + x + 1 = 0, x)"})
+items = r.get("numericItems") or []
+check("complex roots carry real and imaginary parts",
+      r["ok"] and len(items) == 2 and abs(items[0]["re"] + 0.5) < 1e-12 and abs(abs(items[0]["im"]) - 0.8660254) < 1e-6, r)
+
+r, _ = rpc({"id": 1504, "op": "eval", "expr": "[[1,2],[3,4]]^-1"})
+check("matrix with fractions gets a decimal matrix", r["ok"] and r["numeric"] == "[[-2, 1], [1.5, -0.5]]", r)
+
+r, _ = rpc({"id": 1505, "op": "eval", "expr": "diff(x^3/3 + sqrt(2)*x, x)"})
+check("expression with a variable gets decimal constants", r["ok"] and r["numeric"] == "x^2 + 1.41421", r)
+
+r, _ = rpc({"id": 1506, "op": "eval", "expr": "solve(cos(x) = x, x)"})
+check("results that are already decimals add no second readout", r["ok"] and r["numeric"] is None, r)
+
+r, _ = rpc({"id": 1507, "op": "eval", "expr": "1/3 + 1/6"})
+check("single numbers keep their numericValue", r["ok"] and r["numericValue"] == 0.5 and r.get("numericItems") is None, r)
+
 # Measure RSS of running process
 rss_kb = int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(proc.pid)], text=True).strip())
 rss_mb = rss_kb / 1024.0
