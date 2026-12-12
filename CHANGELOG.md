@@ -7,9 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
 ### Added
 
-- **Undo in the Workbench**: Deleting a line, closing a sheet, clearing a sheet, deleting a History entry and *Clear Unpinned* can all be undone with ⌘Z or Edit ▸ Undo, and redone with ⇧⌘Z. A short message says what was removed and that ⌘Z brings it back.
+- **Command palette (⌘K)**: Type to find any Workbench command (sheets, lines, copying, panes, angle and imaginary unit, export) with its shortcut, or a syntax example to insert, such as `partfrac(1/(s*(s + 1)))` or `R = 4.7k  # Ω`. ↑ ↓ choose, Return runs, Esc closes. It's also in the ⋯ toolbar menu and View ▸ Command Palette.
+- **Sheet and View menus**: The menu bar now lists the Workbench's commands with their shortcuts:
+  - New Sheet ⌘T, Rename, Close and Clear Sheet.
+  - Duplicate Line ⌘D, Move Line Up and Down (⌥↑ ⌥↓ while typing), Delete Line.
+  - Copy Result, Copy Decimal ⌥⌘C, Copy LaTeX ⇧⌘C.
+  - Inspect Line ⌘I, Plot Line ⇧⌘P, Pin to Plot Overlay, Scrub Value.
+  - Show or hide History ⌃⌘S, Inspector ⌥⌘I and Plotter ⌥⌘P.
+  - In the Workbench, ⌘C copies the selected line's answer when no text is selected, as in the Quick Bar.
+- **Syntax hints and Tab completion**: Start a line with a command such as `laplace`, `partfrac`, `solve` or `int` and a hint under it says what the command does, with an example. While you're still typing its name, Tab finishes it (`partf` → `partfrac(`).
+- **Notes after #**: End a line with `# note` (`R = 4.7k  # Ω`, `fc = 1/(2*pi*R*C)  # Hz`). The note never reaches the calculation, and a short one shows beside the answer like a unit. A line that starts with `#` is still a heading.
+- **Workbench answers setting**: Settings ▸ Math & EE ▸ Workbench answers chooses whether a number shows its decimal or its exact form first.
+- **Undo in the Workbench**: Deleting a line, closing a sheet, clearing a sheet, deleting a History entry and *Clear Unpinned* can all be undone with ⌘Z or Edit ▸ Undo, and redone with ⇧⌘Z. So can duplicating, moving and inserting lines. A short message says what was removed and that ⌘Z brings it back.
 - **Decimals for every fractional answer**: Solutions, systems of equations, matrices and expressions with variables now show a decimal next to the exact answer whenever it holds a fraction or a constant. `2x^2 - 6x + 3 = 0` shows ≈ 2.366, 0.634 under the exact roots, `2x + y = 4, x - y = 1` shows x ≈ 1.667, y ≈ 0.6667, `[[1,2],[3,4]]^-1` shows the inverse with 1.5 and −0.5, and `x + 1/2` shows ≈ x + 0.5. Solutions use your number format and significant digits, appear in the Workbench beside each line, and are what ⌘⌥C copies and History shows. Whole-number answers such as `[3, 2]` stay as they are.
 - **History in the Quick Bar**: Press ↑ in an empty Quick Bar to bring back your last calculation; keep pressing to go further back, and ↓ to come forward again.
 
@@ -40,6 +53,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The Range popover has Automatic and Apply buttons.
   - The status bar no longer wraps onto two lines. When the window is narrow, the key hints are hidden first.
 - **Quick Bar and Workbench** share one RAD | j toggle.
+- **Workbench answers are never cut off**: An answer sits beside its line while both fit. When they don't, it moves to its own line under the input, still right-aligned, instead of being truncated. A result wider than the whole sheet scrolls sideways.
+- **Decimal first**: A number now leads with its decimal (`338.6`), with the exact form beside it, smaller (`= 50000/(47π)`). Symbolic answers, equations and matrices still lead with the exact form, followed by ≈ and the decimal.
+- **Errors in plain words**: An engine error such as `Unexpected token ')'` now reads "There's an extra “)”", in red, with the character at fault marked and a hint for what to try. Unclosed and mismatched brackets, unknown characters, expressions that end too early, division by zero, wrong argument counts, singular matrices and unsolvable systems all get their own sentence. On the line you're typing, the message waits until you pause.
+- **One ⋯ menu per line**: The copy, inspect and scrubber buttons that appeared only on hover, and still took room when hidden, are replaced by one ⋯ menu on the selected or hovered line. It holds Copy Result, Copy Decimal, Copy LaTeX, Inspect, Plot, Pin to Plot Overlay, Scrub Value, Duplicate, Move and Delete, the same as the right-click menu.
+- **Calmer toolbar**: The sheet tabs and + now share one glass capsule, like a segmented control, and only the active sheet wears the molten wash. The History, Plotter and Inspector toggles, the plot range button, pinned chips and the Inspector's var and fn badges use a neutral fill, so orange marks just the active sheet and the selected line. A tab switches on the first click; double-click it to rename.
+- **History fits narrow windows**: When the window is too narrow to keep the sheet comfortable beside History, History floats over the sheet instead of squeezing it. Click the sheet to put it away.
+- **Plot controls appear on hover**: The zoom, reset and copy buttons show while the pointer is over the plot, or while it's zoomed or panned.
 - **About and Software Update** use the shared sections, buttons and wells. About lists the shortcuts as rows with keycaps.
 
 ### Performance
@@ -52,6 +72,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Cancelling no longer restarts the engine**: A superseded evaluation, plot or inspector request is stopped inside the engine within about a millisecond, so its warm caches survive.
 - **Separate analysis worker**: The Inspector, plots, Bode and pole-zero run in their own engine process, so a slow analysis never delays the next keystroke.
 - **Sharper plots**: The 2D plot adds samples where the curve bends and near domain edges, such as √x close to 0. Plot data now travels as flat `xs` and `ys` arrays.
+
+### Fixed
+
+- **Bode phase axis**: The phase axis now spans the 45° gridlines around the curve. An RC filter shows 0° to −90° instead of −180° to 45°, with the curve squeezed into the top half.
+- **The plot no longer goes blank** when you select a line with nothing to plot, such as `R = 4.7k`. The last plotted curve stays, redrawn with the new value.
+- **Opening the plotter keeps the selected line in view** instead of hiding it under the plot.
+- **Moving to a line no longer selects all of its text**, so the next key typed doesn't replace the line. The caret goes to the end of the line. Clicking a line no longer scrolls the sheet to centre it.
+- **The Inspector shows "None"** in plain text for a transfer function without poles or zeros, instead of the word set as italic math.
 
 ### Removed
 

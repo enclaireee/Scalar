@@ -87,6 +87,10 @@ Green and red stay system colours where they carry meaning:
 Confirmations (copied, saved, shortcut set) use `accentText`, and so do warnings (Marginal, low
 phase margin).
 
+On/off toggles that aren't a selection (the Workbench's History, Plotter and Inspector buttons, a
+custom plot range) show "on" with a neutral fill (`primary` at 10%), so a toolbar never has more
+than one orange thing in it: the active sheet.
+
 **Don't:**
 
 - set text in `molten`;
@@ -110,7 +114,7 @@ of icon tiles and held keys. There is no free-floating orange haze behind conten
 | `scalarGlassChip` | Example chips in the welcome tour | The website's `glass-chip`: surface at 55%, a strong hairline, a top rim |
 | `scalarWell` | Math previews, the shortcut keys in About, the Reference search field | The well colour with a neutral inner shadow along the top edge |
 | `scalarInputField` | Plot range fields, the update feed URL | A surface field with a strong hairline. Focused: a molten ring and a soft halo |
-| `ScalarAccentWash` | Selected plot-mode pills, the active example chip | Orange light behind the label, a fine molten rim, a white top rim. Label in `accentText` |
+| `ScalarAccentWash` | Selected plot-mode pills, the active example chip, the active Workbench sheet tab, the chosen command-palette row | Orange light behind the label, a fine molten rim, a white top rim. Label in `accentText` |
 | `ScalarAccentGloss` | Tour progress | The molten gradient lit from the top, a fine rim, a little cast light. No text on it |
 | `ScalarProminentButtonStyle` | The one primary action on a screen; the default buttons in Update | The website's `action-button`: ink capsule (graphite by day, white by night) and a specular top edge. On hover, a pool of molten light rises from below. Scales to 0.97 on press |
 | `ScalarIconTile` | Feature icons in the welcome tour | A small keycap plate with the symbol in molten glass and its orange light behind it. Not selected: a glass chip with the symbol in secondary ink |
