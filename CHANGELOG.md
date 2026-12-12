@@ -22,15 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - ⌘⌫ in the Workbench deletes to the start of the line, as everywhere in macOS. On an empty line it deletes the line.
   - ⌘↑ and ⌘↓ in the Workbench go to the start and end of the line again. ↑ and ↓ still move between lines.
 - **⌘1–⌘3 match the pills you see**: The Quick Bar shortcuts now follow the pills from left to right, the Plot pill included, and each pill's tooltip shows its shortcut. Before, the numbers could skip a pill or land two actions on ⌘3.
-
-- **Settings, rebuilt**: Settings now works like System Settings.
-  - **Sidebar:** On macOS 26 the sidebar is a pane of Liquid Glass floating inside the window, with the window controls on it. Earlier macOS versions get the standard vibrant sidebar. A search field at the top (⌘F) filters the pages and highlights every matching setting. Plain symbols replace the keycap tiles, and the selected page takes the molten wash.
-  - **Every setting explains itself:** Each row has a short caption saying what it does. For example, Write parallel as // says that Workbench lines starting with // are then no longer comments.
-  - **Quieter controls:** Solid orange segmented controls are gone. Angle unit and imaginary unit use a compact segmented control where only the selected segment holds the orange light. Pop-up menus are native and tinted ink. Significant digits uses a − / + stepper. A live preview shows 4700, 0.000022 and 1 234 567 in the chosen format.
-  - **Appearance:** Theme is chosen from three small window previews (System, Light, Dark). The Glass slider is labelled Frosted to Clear. The formula preview sits in a recessed well.
-  - **Updates:** A summary card shows the version, when Scalar last checked and the one action that fits, with release notes and download progress in place. The feed URL moved under Advanced.
-  - **General:** Restore defaults now asks for confirmation inside its row and says that your history and sheets are kept.
-  - The window opens larger (780 × 580), and the page title sits in the toolbar band.
+- **Settings, redesigned as a datasheet**: Settings no longer stacks glass cards. Each group is a ruled table on the plain window background, like the electrical characteristics table in a component datasheet.
+  - **Two columns on every page:** The setting's name sits in a fixed left column and its control to the right, so everything lines up from top to bottom. A firm rule opens each group and a hairline closes each row.
+  - **Fewer captions:** Only settings whose name doesn't say it all keep a line of explanation, set under the control. For example, Parallel as // still says that Workbench lines starting with // stop being comments.
+  - **Live preview:** Math & EE opens on four real inputs (`sin(30)`, `sqrt(-4)`, `4.7k || 10k` and an RC cutoff) answered with your current settings. Change the angle unit, the imaginary unit, the number format, the digits, SI prefixes or the parallel operator, and the answers roll to their new values.
+  - **Sidebar:** A plain list of page names, without symbols. On macOS 26 it's a pane of Liquid Glass floating inside the window, with the window controls on it. Earlier macOS versions get the standard vibrant sidebar. Search (⌘F) filters the pages and highlights every matching setting.
+  - **Controls:** Angle unit and imaginary unit use a compact segmented control where only the selected segment holds the orange light. Pop-up menus are native and tinted ink. Significant digits uses a − / + stepper. Theme is chosen from three small window previews. The shortcut field no longer glows while recording.
+  - **Updates:** The installed version, the update status with the one action that fits, release notes and download progress share one table. The feed URL sits under Advanced.
+  - **General:** Restore Defaults asks for confirmation inside its row and says that your history and sheets are kept.
+  - **Reference:** Each group is a two-column table of syntax and meaning. Click a line to copy it.
+  - The window opens at 780 × 580 and can't be made narrower than 740 points, so the two columns always fit.
 - **One layout system across the app**: Settings, Workbench, About and Update now share one spacing scale (4pt base), one set of corner radii, one type scale and one set of components (sections, rows, segmented control, stepper, buttons, search field, empty states). They're documented under Layout in `docs/brand/README.md`.
 - **Workbench**:
   - The Inspector shows its results as grouped rows on one card instead of a separate card per result. Variables & Functions has a title above its card and a disclosure chevron.

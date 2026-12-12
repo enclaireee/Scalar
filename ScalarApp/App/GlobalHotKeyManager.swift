@@ -226,13 +226,7 @@ struct HotKeyRecorderView: View {
                 .frame(minWidth: 112)
                 .padding(.horizontal, ScalarSpace.s + 2)
                 .frame(height: 26)
-                .background {
-                    ZStack {
-                        // While recording, the field holds a soft halo of orange light.
-                        shape.stroke(ScalarBrand.accent.opacity(isRecording ? 0.25 : 0), lineWidth: 5)
-                        shape.fill(ScalarBrand.surface)
-                    }
-                }
+                .background(shape.fill(ScalarBrand.surface))
                 .overlay(
                     shape.strokeBorder(
                         isRecording ? ScalarBrand.accent : ScalarBrand.borderStrong,
