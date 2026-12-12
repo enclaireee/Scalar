@@ -71,6 +71,20 @@ public enum PlotHint: String, Codable, Sendable, Equatable {
     }
 }
 
+/// One value of a result that isn't a single number: a solution (`2/3`) or a named one
+/// (`x = 5/3`), as a decimal the app formats in the user's number style.
+public struct NumericItem: Codable, Sendable, Equatable {
+    public let name: String?
+    public let re: Double?
+    public let im: Double?
+
+    public init(name: String? = nil, re: Double, im: Double = 0) {
+        self.name = name
+        self.re = re
+        self.im = im
+    }
+}
+
 // MARK: - Responses
 
 public struct EvalResult: Codable, Sendable, Equatable {
@@ -81,6 +95,9 @@ public struct EvalResult: Codable, Sendable, Equatable {
     public let numeric: String?
     public let numericValue: Double?
     public let imagValue: Double?
+    /// Decimal values of solutions (`[2/3, 1]`, `[x = 5/3, y = 2/3]`) when the exact form holds a
+    /// fraction or a constant. `numeric` then holds the whole result with decimals, as a fallback.
+    public let numericItems: [NumericItem]?
     public let isComplex: Bool?
     public let polar: PolarForm?
     public let bases: BaseRepresentations?
@@ -97,6 +114,7 @@ public struct EvalResult: Codable, Sendable, Equatable {
         numeric: String? = nil,
         numericValue: Double? = nil,
         imagValue: Double? = nil,
+        numericItems: [NumericItem]? = nil,
         isComplex: Bool? = nil,
         polar: PolarForm? = nil,
         bases: BaseRepresentations? = nil,
@@ -112,6 +130,7 @@ public struct EvalResult: Codable, Sendable, Equatable {
         self.numeric = numeric
         self.numericValue = numericValue
         self.imagValue = imagValue
+        self.numericItems = numericItems
         self.isComplex = isComplex
         self.polar = polar
         self.bases = bases

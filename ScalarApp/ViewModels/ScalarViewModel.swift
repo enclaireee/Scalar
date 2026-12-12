@@ -9,6 +9,8 @@ struct EvalDisplayState: Equatable {
     var exact: String = ""
     var latex: String = ""
     var formattedNumeric: String? = nil
+    /// The Quick Bar's decimal line for solutions: "≈ 2.366, 0.634" or "x ≈ 1.667, y ≈ 0.6667".
+    var decimalReadout: String? = nil
     var rawDecimal: String? = nil
     var polarDisplay: String? = nil
     var dbDisplay: String? = nil
@@ -239,7 +241,21 @@ final class ScalarViewModel {
                 style: numberFormat,
                 precision: precision
             )
+        } else if let items = res.numericItems,
+                  let formatted = ScalarNumberFormatter.formatNumericItems(
+                      items, imagUnit: imagUnit, style: numberFormat, precision: precision
+                  ) {
+            // Solutions and systems (`[2/3, 1]`, `x = 5/3, y = 2/3`) in the user's number style.
+            display.formattedNumeric = formatted
+            if items.contains(where: { ($0.name ?? "").isEmpty == false }) {
+                display.decimalReadout = ScalarNumberFormatter.formatNumericItems(
+                    items, imagUnit: imagUnit, style: numberFormat, precision: precision, relation: "≈"
+                )
+            } else {
+                display.decimalReadout = "≈ \(formatted)"
+            }
         } else if let numStr = res.numeric, !numStr.isEmpty {
+            // Matrices and expressions with variables, with their constants as decimals.
             display.formattedNumeric = numStr
         }
 
@@ -1232,6 +1248,12 @@ final class WorkbenchViewModel {
                             precision: precision
                         )
                         numericCache[line.id] = val
+                    } else if let items = res.numericItems,
+                              let formatted = ScalarNumberFormatter.formatNumericItems(
+                                  items, imagUnit: imagUnit, style: numberFormat, precision: precision
+                              ) {
+                        // Solutions and systems in the user's number style.
+                        formattedNumeric = formatted
                     } else {
                         formattedNumeric = res.numeric
                     }

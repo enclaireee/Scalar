@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ast.hpp"
+#include <functional>
 #include <string>
 #include <vector>
 

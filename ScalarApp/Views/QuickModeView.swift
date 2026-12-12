@@ -357,6 +357,9 @@ struct QuickModeView: View {
             }
             return polar
         }
+        if let readout = vm.quickResult.decimalReadout, !readout.isEmpty {
+            return readout
+        }
         if let bases = vm.quickResult.bases {
             return "HEX \(bases.hex)   ·   BIN \(bases.bin)"
         }

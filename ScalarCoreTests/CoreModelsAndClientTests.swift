@@ -21,6 +21,32 @@ struct CoreModelsAndClientTests {
         #expect(ScalarNumberFormatter.format(0.0, style: .engineering) == "0")
     }
 
+    @Test("Solutions and systems get decimals in the user's number style")
+    func testNumericItemsFormatting() throws {
+        let json = #"""
+        {"id": 7, "ok": true, "exact": "[x = 5/3, y = 2/3]", "latex": "", "numeric": "[x = 1.66667, y = 0.666667]",
+         "numericValue": null, "imagValue": 0.0, "isComplex": false, "polar": null, "bases": null,
+         "numericItems": [{"name": "x", "re": 1.6666666666666667, "im": 0.0}, {"name": "y", "re": 0.6666666666666666, "im": 0.0}],
+         "kind": "expression", "plotHint": "none", "elapsedMs": 0.1, "error": null}
+        """#
+        let res = try JSONDecoder().decode(EvalResult.self, from: Data(json.utf8))
+        let items = try #require(res.numericItems)
+        #expect(ScalarNumberFormatter.formatNumericItems(items, style: .standard, precision: 4) == "x = 1.667, y = 0.6667")
+        #expect(ScalarNumberFormatter.formatNumericItems(items, style: .standard, precision: 4, relation: "≈") == "x ≈ 1.667, y ≈ 0.6667")
+
+        let roots = [NumericItem(re: 2.3660254037844384), NumericItem(re: 0.6339745962155614)]
+        #expect(ScalarNumberFormatter.formatNumericItems(roots, style: .standard, precision: 4) == "2.366, 0.634")
+
+        let complexRoots = [NumericItem(re: -0.5, im: 0.8660254037844386), NumericItem(re: -0.5, im: -0.8660254037844386)]
+        #expect(ScalarNumberFormatter.formatNumericItems(complexRoots, imagUnit: .j, style: .standard, precision: 3) == "-0.5 + 0.866j, -0.5 - 0.866j")
+
+        #expect(ScalarNumberFormatter.formatNumericItems([]) == nil)
+
+        // Older engines send no `numericItems` at all.
+        let legacy = #"{"id": 8, "ok": true, "exact": "[3, 2]", "kind": "expression"}"#
+        #expect(try JSONDecoder().decode(EvalResult.self, from: Data(legacy.utf8)).numericItems == nil)
+    }
+
     @Test("Complex, Polar, dB, and Integer base formatting")
     func testEEFormatting() {
         #expect(ScalarNumberFormatter.formatComplex(real: 3, imag: 4, imagUnit: .j, style: .standard, precision: 4) == "3 + 4j")

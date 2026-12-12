@@ -30,6 +30,100 @@ static void addSafeReal(yyjson_mut_doc* doc, yyjson_mut_val* obj, const char* ke
     }
 }
 
+// Significant digits for the decimal readout of results that aren't a single number
+// (solutions, systems, matrices, expressions with variables).
+constexpr int kApproxDigits = 6;
+
+static bool isFreeOfVars(const ExprPtr& e) {
+    std::set<std::string> fv;
+    collectFreeVars(e, fv);
+    return fv.empty();
+}
+
+/// Replaces every constant sub-expression that isn't a whole number (2/3, sqrt(3), pi/4) with
+/// its decimal value, leaving variables and exponents exact:
+///   [(2*sqrt(3) + 6)/4, ...] -> [2.36603, ...]     x + 1/2 -> x + 0.5
+/// Complex constants and anything that can't be evaluated are kept as they are.
+static ExprPtr approximateConstants(const ExprPtr& e, const EvalContext& ctx) {
+    if (!e) return e;
+    if (e->kind == ExprKind::Real || e->isInteger()) return e;
+    if (e->kind == ExprKind::Rational) return Expr::makeReal(e->toDouble());
+
+    const bool isContainer = e->kind == ExprKind::Equation || e->kind == ExprKind::List ||
+                             e->kind == ExprKind::Matrix;
+    if (!isContainer && isFreeOfVars(e)) {
+        std::complex<double> v;
+        if (evalComplex(e, ctx, v) && std::isfinite(v.real()) && std::isfinite(v.imag()) &&
+            std::abs(v.imag()) <= 1e-12 * std::max(1.0, std::abs(v.real()))) {
+            return Expr::makeReal(v.real());
+        }
+    }
+
+    std::vector<ExprPtr> args;
+    args.reserve(e->args.size());
+    switch (e->kind) {
+        case ExprKind::Pow:
+            // Keep the exponent exact: x^2 stays x^2, not x^2.0.
+            return Expr::makePow(approximateConstants(e->args[0], ctx), e->args[1]);
+        case ExprKind::Add:
+        case ExprKind::Mul:
+        case ExprKind::Func:
+        case ExprKind::Equation:
+        case ExprKind::List:
+        case ExprKind::Matrix:
+            for (const auto& a : e->args) args.push_back(approximateConstants(a, ctx));
+            break;
+        default:
+            return e;
+    }
+    switch (e->kind) {
+        case ExprKind::Add: return Expr::makeAdd(std::move(args));
+        case ExprKind::Mul: return Expr::makeMul(std::move(args));
+        case ExprKind::Func: return Expr::makeFunc(e->name, std::move(args));
+        case ExprKind::Equation: return Expr::makeEq(args[0], args[1]);
+        case ExprKind::List: return Expr::makeList(std::move(args));
+        case ExprKind::Matrix: return Expr::makeMatrix(e->rows, e->cols, std::move(args));
+        default: return e;
+    }
+}
+
+struct NumericItem {
+    std::string name; // "x" for `x = 5/3`, empty for a bare value
+    std::complex<double> value;
+};
+
+/// The values of a list of solutions (`[2/3, 1]`, `[x = 5/3, y = 2/3]`) or of a single
+/// `x = 2/3`, when every one of them is a plain number. Returns false otherwise.
+static bool collectNumericItems(const ExprPtr& res, const EvalContext& ctx, std::vector<NumericItem>& out) {
+    std::vector<ExprPtr> elems;
+    if (res->kind == ExprKind::List) {
+        elems = res->args;
+    } else if (res->kind == ExprKind::Equation) {
+        elems = {res};
+    } else {
+        return false;
+    }
+    for (const auto& el : elems) {
+        NumericItem item;
+        ExprPtr val = el;
+        if (el->kind == ExprKind::Equation) {
+            if (el->args[0]->kind != ExprKind::Symbol) return false;
+            item.name = el->args[0]->name;
+            val = el->args[1];
+        }
+        if (val->kind == ExprKind::List || val->kind == ExprKind::Matrix ||
+            val->kind == ExprKind::Equation || !isFreeOfVars(val)) {
+            return false;
+        }
+        if (!evalComplex(val, ctx, item.value) || !std::isfinite(item.value.real()) ||
+            !std::isfinite(item.value.imag())) {
+            return false;
+        }
+        out.push_back(std::move(item));
+    }
+    return !out.empty();
+}
+
 static void addId(yyjson_mut_doc* doc, yyjson_mut_val* obj, yyjson_val* idVal) {
     if (!idVal) {
         yyjson_mut_obj_add_int(doc, obj, "id", 0);
@@ -280,15 +374,53 @@ static void handleEval(yyjson_val* req, yyjson_mut_doc* doc, yyjson_mut_val* res
     yyjson_mut_obj_add_strcpy(doc, resp, "exact", exactStr.c_str());
     yyjson_mut_obj_add_strcpy(doc, resp, "latex", latexStr.c_str());
 
+    // Results that aren't one number (solutions, systems, matrices, expressions with variables)
+    // still get a decimal readout whenever the exact form holds a fraction or a constant:
+    // `numeric` is the result with those constants as decimals, and `numericItems` lists the
+    // values of solutions so the app can format them in the user's number style.
+    std::string approxStr;
+    std::vector<NumericItem> numericItems;
+    if (!hasNumeric) {
+        ExprPtr approx = approximateConstants(res, ctx);
+        std::string candidate = toExactString(approx, ctx.imagUnit, kApproxDigits);
+        // Compare at the same precision, so results that are already decimals add nothing.
+        if (candidate != toExactString(res, ctx.imagUnit, kApproxDigits)) {
+            approxStr = candidate;
+            collectNumericItems(res, ctx, numericItems);
+        }
+    }
+
     if (hasNumeric) {
         std::string numStr = formatComplexNumeric(numVal, ctx.imagUnit, ctx.precision);
         yyjson_mut_obj_add_strcpy(doc, resp, "numeric", numStr.c_str());
         addSafeReal(doc, resp, "numericValue", numVal.real());
         addSafeReal(doc, resp, "imagValue", numVal.imag());
     } else {
-        yyjson_mut_obj_add_null(doc, resp, "numeric");
+        if (!approxStr.empty()) {
+            yyjson_mut_obj_add_strcpy(doc, resp, "numeric", approxStr.c_str());
+        } else {
+            yyjson_mut_obj_add_null(doc, resp, "numeric");
+        }
         yyjson_mut_obj_add_null(doc, resp, "numericValue");
         yyjson_mut_obj_add_real(doc, resp, "imagValue", 0.0);
+    }
+
+    if (!numericItems.empty()) {
+        yyjson_mut_val* items = yyjson_mut_arr(doc);
+        for (const auto& item : numericItems) {
+            yyjson_mut_val* obj = yyjson_mut_obj(doc);
+            if (item.name.empty()) {
+                yyjson_mut_obj_add_null(doc, obj, "name");
+            } else {
+                yyjson_mut_obj_add_strcpy(doc, obj, "name", item.name.c_str());
+            }
+            addSafeReal(doc, obj, "re", item.value.real());
+            addSafeReal(doc, obj, "im", item.value.imag());
+            yyjson_mut_arr_append(items, obj);
+        }
+        yyjson_mut_obj_add_val(doc, resp, "numericItems", items);
+    } else {
+        yyjson_mut_obj_add_null(doc, resp, "numericItems");
     }
     yyjson_mut_obj_add_bool(doc, resp, "isComplex", isComplex);
 

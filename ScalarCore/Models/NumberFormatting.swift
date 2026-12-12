@@ -151,6 +151,32 @@ public enum ScalarNumberFormatter {
         return "\(rStr)\(sign)\(iStr)"
     }
 
+    /// Formats the decimal values of solutions in the user's number style:
+    /// `[2.366, 0.634]` -> "2.366, 0.634", `[x = 1.667, y = 0.667]` -> "x = 1.667, y = 0.667".
+    /// `relation` joins a name to its value ("=" for copying, "≈" for display).
+    /// Returns nil when there's nothing to format.
+    public static func formatNumericItems(
+        _ items: [NumericItem],
+        imagUnit: ImagUnit = .j,
+        style: NumberFormatStyle = .engineering,
+        precision: Int = 6,
+        relation: String = "="
+    ) -> String? {
+        var parts: [String] = []
+        for item in items {
+            guard let re = item.re, re.isFinite else { return nil }
+            let im = item.im ?? 0
+            guard im.isFinite else { return nil }
+            let value = formatComplex(real: re, imag: im, imagUnit: imagUnit, style: style, precision: precision)
+            if let name = item.name, !name.isEmpty {
+                parts.append("\(name) \(relation) \(value)")
+            } else {
+                parts.append(value)
+            }
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
     public static func formatPolar(
         mag: Double,
         angleDeg: Double,

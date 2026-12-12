@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Undo in the Workbench**: Deleting a line, closing a sheet, clearing a sheet, deleting a History entry and *Clear Unpinned* can all be undone with ⌘Z or Edit ▸ Undo, and redone with ⇧⌘Z. A short message says what was removed and that ⌘Z brings it back.
+- **Decimals for every fractional answer**: Solutions, systems of equations, matrices and expressions with variables now show a decimal next to the exact answer whenever it holds a fraction or a constant. `2x^2 - 6x + 3 = 0` shows ≈ 2.366, 0.634 under the exact roots, `2x + y = 4, x - y = 1` shows x ≈ 1.667, y ≈ 0.6667, `[[1,2],[3,4]]^-1` shows the inverse with 1.5 and −0.5, and `x + 1/2` shows ≈ x + 0.5. Solutions use your number format and significant digits, appear in the Workbench beside each line, and are what ⌘⌥C copies and History shows. Whole-number answers such as `[3, 2]` stay as they are.
 - **History in the Quick Bar**: Press ↑ in an empty Quick Bar to bring back your last calculation; keep pressing to go further back, and ↓ to come forward again.
 
 ### Changed
