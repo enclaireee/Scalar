@@ -50,6 +50,34 @@ enum FieldEditorBridge {
         guard let editor = activeEditor else { return false }
         return NSApp.sendAction(action, to: editor, from: nil)
     }
+
+    /// Replaces everything in the field being edited with `text`, as typing would (so ⌘Z undoes
+    /// it), and leaves the caret at the end. Returns false when no field is being edited.
+    @discardableResult
+    static func replaceText(with text: String) -> Bool {
+        guard let editor = activeEditor else { return false }
+        let all = NSRange(location: 0, length: (editor.string as NSString).length)
+        editor.insertText(text, replacementRange: all)
+        return true
+    }
+
+    /// Puts the caret at the end of the field being edited.
+    static func moveCaretToEnd() {
+        guard let editor = activeEditor else { return }
+        let end = (editor.string as NSString).length
+        editor.setSelectedRange(NSRange(location: end, length: 0))
+    }
+
+    /// A field that takes focus from the keyboard or from code selects all of its text; put the
+    /// caret at the end instead, so the next key typed doesn't replace the line. A selection the
+    /// user made (part of the text) is left alone.
+    static func collapseSelectAllToEnd() {
+        guard let editor = activeEditor else { return }
+        let length = (editor.string as NSString).length
+        let selected = editor.selectedRange()
+        guard length > 0, selected.location == 0, selected.length == length else { return }
+        editor.setSelectedRange(NSRange(location: length, length: 0))
+    }
 }
 
 /// Pure Apple Liquid Glass Spotlight bar (~600pt wide).

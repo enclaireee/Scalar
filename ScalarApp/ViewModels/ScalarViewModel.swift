@@ -625,6 +625,11 @@ final class WorkbenchViewModel {
     var showPlotPane: Bool = false
     var toastMessage: String? = nil
 
+    /// The command palette (⌘K) is showing.
+    var isCommandPaletteOpen: Bool = false
+    /// Bumped to ask the view to start renaming the active sheet's tab (from a menu or ⌘K).
+    var renameSheetRequest: Int = 0
+
     // Per-window Inspector State
     var inspectorItems: [InspectorDisplayItem] = []
     var isLoadingInspector: Bool = false
@@ -947,7 +952,7 @@ final class WorkbenchViewModel {
     }
 
     @discardableResult
-    func deleteLine(id: UUID) -> UUID? {
+    func deleteLine(id: UUID, announce: Bool = true) -> UUID? {
         guard let sheet = activeSheet,
               let deletedIndex = sheet.lines.firstIndex(where: { $0.id == id })
         else { return nil }
@@ -955,7 +960,7 @@ final class WorkbenchViewModel {
         registerUndo("Delete Line") { vm in
             vm.restoreDeletedLine(deletedLine, at: deletedIndex, sheetID: sheet.id)
         }
-        if !deletedLine.input.trimmingCharacters(in: .whitespaces).isEmpty {
+        if announce && !deletedLine.input.trimmingCharacters(in: .whitespaces).isEmpty {
             showToast("Deleted Line · ⌘Z to Undo", seconds: 3)
         }
 
@@ -1040,6 +1045,10 @@ final class WorkbenchViewModel {
             selectedLineID = duplicated.id
             requestedFocusLineID = duplicated.id
             evaluateActiveSheet()
+            let copyID = duplicated.id
+            registerUndo("Duplicate Line") { vm in
+                _ = vm.deleteLine(id: copyID, announce: false)
+            }
             return duplicated.id
         }
         return nil
@@ -1055,6 +1064,10 @@ final class WorkbenchViewModel {
         selectedLineID = id
         requestedFocusLineID = id
         evaluateActiveSheet()
+        // Undo moves it back; that move registers the redo.
+        registerUndo(direction < 0 ? "Move Line Up" : "Move Line Down") { vm in
+            vm.moveLine(id: id, direction: -direction)
+        }
     }
 
     @discardableResult
@@ -1093,6 +1106,9 @@ final class WorkbenchViewModel {
         selectedLineID = targetID
         requestedFocusLineID = targetID
         evaluateActiveSheet()
+        registerUndo("Insert from History") { vm in
+            _ = vm.deleteLine(id: targetID, announce: false)
+        }
     }
 
     func insertInspectorItem(_ item: InspectorDisplayItem) {
@@ -1107,7 +1123,7 @@ final class WorkbenchViewModel {
     }
 
     private func recordLineToHistoryIfEvaluated(_ line: ScratchpadLine) {
-        let trimmed = line.input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = expressionText(of: line).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               !isCommentInput(trimmed),
               line.lastError == nil,
@@ -1186,7 +1202,7 @@ final class WorkbenchViewModel {
 
         for line in linesSnapshot {
             guard !Task.isCancelled, gen == evalGeneration else { return }
-            let raw = line.input.trimmingCharacters(in: .whitespacesAndNewlines)
+            let raw = expressionText(of: line).trimmingCharacters(in: .whitespacesAndNewlines)
             if raw.isEmpty || isCommentInput(raw) {
                 outputs[line.id] = ScratchpadLineEvalOutput()
                 continue
@@ -1412,7 +1428,7 @@ final class WorkbenchViewModel {
         var env = SheetEnvironment()
         for line in sheet.lines {
             if line.id == lineID { break }
-            let trimmed = line.input.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = expressionText(of: line).trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty || isCommentInput(trimmed) { continue }
 
             let opts = settings.parserOptions(
@@ -1488,7 +1504,7 @@ final class WorkbenchViewModel {
     }
 
     private func resolveLineTarget(_ line: ScratchpadLine) -> ResolvedLinePlotTarget? {
-        let trimmed = line.input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = expressionText(of: line).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isCommentInput(trimmed) else { return nil }
 
         let env = collectEnvBefore(lineID: line.id)
@@ -1564,6 +1580,13 @@ final class WorkbenchViewModel {
         // Load Inspector (always when visible, or eagerly on selection)
         loadInspector(for: target.expr, vars: target.vars, funcs: target.funcs)
 
+        // A line with nothing to plot (`R = 4.7k`) keeps the plot of the last line that had one,
+        // redrawn with the sheet's current values, so editing a component updates its curve
+        // instead of blanking the plot.
+        if target.plotVar == nil, !explicitPlotRequest, refreshPlotOfPlottedLine(excluding: line.id) {
+            return
+        }
+
         // Update active plot target
         let expressionChanged = (activePlotExpr != target.expr) || (activePlotLineID != target.lineID)
         activePlotLineID = target.lineID
@@ -1596,6 +1619,26 @@ final class WorkbenchViewModel {
                 activePlotError = "No free variable in “\(target.label)” to plot. Try an expression with x, t, s, w, or f."
             }
         }
+    }
+
+    /// Re-resolves the line currently on the plot (its variables may have changed) and redraws it.
+    /// Returns false when there is no such line any more.
+    private func refreshPlotOfPlottedLine(excluding lineID: UUID) -> Bool {
+        guard let plottedID = activePlotLineID,
+              plottedID != lineID,
+              let plotted = activeSheet?.lines.first(where: { $0.id == plottedID }),
+              let target = resolveLineTarget(plotted),
+              target.plotVar != nil
+        else { return false }
+
+        activePlotExpr = target.expr
+        activePlotLabel = target.label
+        activePlotVars = target.vars
+        activePlotFuncs = target.funcs
+        if showPlotPane {
+            refreshActivePlot(resetKey: false)
+        }
+        return true
     }
 
     private static func resolvePlotVariable(from freeVars: [String]) -> String? {
@@ -1963,7 +2006,7 @@ final class WorkbenchViewModel {
 
     /// Returns a scrubber spec if `line` is a simple numeric scalar assignment (e.g. `R = 4.7k`, `C = 100n`, `k = 2.5`).
     func parameterScrubSpec(for line: ScratchpadLine) -> ParameterScrubSpec? {
-        let trimmed = line.input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = expressionText(of: line).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isCommentInput(trimmed) else { return nil }
         guard let eqIdx = trimmed.firstIndex(of: "=") else { return nil }
 
@@ -2035,7 +2078,10 @@ final class WorkbenchViewModel {
         guard newValue.isFinite else { return }
         lineNumericValues[lineID] = newValue
         let formatted = Self.formatEngineeringInput(newValue)
-        updateLineInput(id: lineID, text: "\(varName) = \(formatted)", delayMs: 32)
+        // Keep a trailing note such as `# Ω` while the value changes.
+        let note = activeSheet?.lines.first(where: { $0.id == lineID }).flatMap { ScratchpadLineParts.split($0.input).note }
+        let suffix = note.map { "  # \($0)" } ?? ""
+        updateLineInput(id: lineID, text: "\(varName) = \(formatted)\(suffix)", delayMs: 32)
     }
 
     private static func parseNumericScalarLiteral(_ raw: String) -> Double? {
@@ -2104,6 +2150,133 @@ final class WorkbenchViewModel {
         while out.last == "0" { out.removeLast() }
         if out.last == "." { out.removeLast() }
         return out
+    }
+
+    // MARK: - Commands on the Selected Line (menus and the command palette)
+
+    /// What a line calculates: its input without a trailing `# note`.
+    func expressionText(of line: ScratchpadLine) -> String {
+        ScratchpadLineParts.split(line.input).expression
+    }
+
+    var selectedLine: ScratchpadLine? {
+        guard let id = selectedLineID else { return nil }
+        return activeSheet?.lines.first(where: { $0.id == id })
+    }
+
+    /// The selected line when it holds something to calculate; otherwise says why not and returns nil.
+    private func selectedCalculableLine() -> ScratchpadLine? {
+        guard let line = selectedLine else {
+            showToast("Select a line first")
+            return nil
+        }
+        let trimmed = expressionText(of: line).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isCommentInput(trimmed) else {
+            showToast("This line has nothing to calculate")
+            return nil
+        }
+        return line
+    }
+
+    func inspectSelectedLine() {
+        guard let line = selectedCalculableLine() else { return }
+        selectLineForInspection(line, openInspector: true)
+    }
+
+    func plotSelectedLine() {
+        guard let line = selectedCalculableLine() else { return }
+        plotLine(line)
+    }
+
+    func togglePinSelectedLine() {
+        guard let line = selectedCalculableLine() else { return }
+        togglePinLineForPlot(line.id)
+    }
+
+    func toggleScrubberForSelectedLine() {
+        guard let line = selectedLine else {
+            showToast("Select a line first")
+            return
+        }
+        guard parameterScrubSpec(for: line) != nil else {
+            showToast("Only a value like R = 4.7k can be scrubbed")
+            return
+        }
+        toggleScrubber(for: line)
+    }
+
+    func copySelectedResult() {
+        guard let line = selectedLine, let value = line.lastExact ?? line.lastNumeric, !value.isEmpty else {
+            showToast("No result to copy")
+            return
+        }
+        copyText(value, label: "Result")
+    }
+
+    func copySelectedDecimal() {
+        guard let line = selectedLine, let value = line.lastNumeric ?? line.lastExact, !value.isEmpty else {
+            showToast("No result to copy")
+            return
+        }
+        copyText(value, label: "Decimal")
+    }
+
+    func copySelectedLatex() {
+        guard let line = selectedLine, let latex = line.lastLatex ?? line.lastExact, !latex.isEmpty else {
+            showToast("No result to copy")
+            return
+        }
+        copyText(latex, label: "LaTeX")
+    }
+
+    func duplicateSelectedLine() {
+        guard let id = selectedLineID else {
+            showToast("Select a line first")
+            return
+        }
+        _ = duplicateLine(id: id)
+    }
+
+    func moveSelectedLine(direction: Int) {
+        guard let id = selectedLineID else { return }
+        moveLine(id: id, direction: direction)
+    }
+
+    func closeActiveSheet() {
+        guard let sheet = activeSheet else { return }
+        deleteSheet(id: sheet.id)
+    }
+
+    func requestRenameActiveSheet() {
+        renameSheetRequest &+= 1
+    }
+
+    func togglePlotPane() {
+        showPlotPane.toggle()
+        if showPlotPane {
+            refreshActivePlot(resetKey: false)
+        }
+    }
+
+    /// Puts `text` on the selected line when that line is empty, otherwise on a new line below it
+    /// (the command palette's examples). Undo takes the new line out again.
+    func insertLineText(_ text: String) {
+        if let line = selectedLine, line.input.trimmingCharacters(in: .whitespaces).isEmpty {
+            updateLineInput(id: line.id, text: text, delayMs: 0)
+            requestedFocusLineID = line.id
+            return
+        }
+        let newID: UUID?
+        if let anchor = selectedLineID ?? activeSheet?.lines.last?.id {
+            newID = insertLineAfter(id: anchor, text: text, recordCurrentToHistory: false)
+        } else {
+            newID = appendLine(text: text)
+        }
+        if let newID {
+            registerUndo("Insert Line") { vm in
+                _ = vm.deleteLine(id: newID, announce: false)
+            }
+        }
     }
 
     // MARK: - Settings Toggles, Export & Clipboard

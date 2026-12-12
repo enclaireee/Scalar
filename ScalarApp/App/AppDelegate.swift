@@ -88,7 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _viewModel?.shutdownEngine()
     }
 
-    // MARK: - Native macOS Main Menu (Scalar / File / Edit / Window)
+    // MARK: - Native macOS Main Menu (Scalar / File / Edit / Sheet / View / Window)
 
     private func setupMainMenu() {
         let mainMenu = NSMenu()
@@ -169,6 +169,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
 
+        // Sheet and View menus: the Workbench's commands, with their shortcuts, where a Mac user
+        // looks for them. No target: they reach the key Workbench window through the responder
+        // chain (see WorkbenchWindowController) and are unavailable when no Workbench is key.
+        let sheetMenuItem = NSMenuItem()
+        let sheetMenu = NSMenu(title: "Sheet")
+        sheetMenu.addItem(workbenchMenuItem("New Sheet", #selector(WorkbenchWindowController.scalarNewSheet(_:)), key: "t"))
+        sheetMenu.addItem(workbenchMenuItem("Rename Sheet…", #selector(WorkbenchWindowController.scalarRenameSheet(_:))))
+        sheetMenu.addItem(workbenchMenuItem("Close Sheet", #selector(WorkbenchWindowController.scalarCloseSheet(_:))))
+        sheetMenu.addItem(workbenchMenuItem("Clear Sheet", #selector(WorkbenchWindowController.scalarClearSheet(_:))))
+        sheetMenu.addItem(.separator())
+        sheetMenu.addItem(workbenchMenuItem("Duplicate Line", #selector(WorkbenchWindowController.scalarDuplicateLine(_:)), key: "d"))
+        sheetMenu.addItem(workbenchMenuItem("Move Line Up", #selector(WorkbenchWindowController.scalarMoveLineUp(_:))))
+        sheetMenu.addItem(workbenchMenuItem("Move Line Down", #selector(WorkbenchWindowController.scalarMoveLineDown(_:))))
+        sheetMenu.addItem(workbenchMenuItem("Delete Line", #selector(WorkbenchWindowController.scalarDeleteLine(_:))))
+        sheetMenu.addItem(.separator())
+        sheetMenu.addItem(workbenchMenuItem("Copy Result", #selector(WorkbenchWindowController.scalarCopyResult(_:))))
+        sheetMenu.addItem(workbenchMenuItem("Copy Decimal", #selector(WorkbenchWindowController.scalarCopyDecimal(_:)), key: "c", modifiers: [.command, .option]))
+        sheetMenu.addItem(workbenchMenuItem("Copy LaTeX", #selector(WorkbenchWindowController.scalarCopyLatex(_:)), key: "c", modifiers: [.command, .shift]))
+        sheetMenu.addItem(.separator())
+        sheetMenu.addItem(workbenchMenuItem("Inspect Line", #selector(WorkbenchWindowController.scalarInspectLine(_:)), key: "i"))
+        sheetMenu.addItem(workbenchMenuItem("Plot Line", #selector(WorkbenchWindowController.scalarPlotLine(_:)), key: "p", modifiers: [.command, .shift]))
+        sheetMenu.addItem(workbenchMenuItem("Pin to Plot Overlay", #selector(WorkbenchWindowController.scalarPinLine(_:))))
+        sheetMenu.addItem(workbenchMenuItem("Scrub Value", #selector(WorkbenchWindowController.scalarScrubLine(_:))))
+        sheetMenuItem.submenu = sheetMenu
+        mainMenu.addItem(sheetMenuItem)
+
+        let viewMenuItem = NSMenuItem()
+        let viewMenu = NSMenu(title: "View")
+        viewMenu.addItem(workbenchMenuItem("Show History", #selector(WorkbenchWindowController.scalarToggleHistory(_:)), key: "s", modifiers: [.command, .control]))
+        viewMenu.addItem(workbenchMenuItem("Show Inspector", #selector(WorkbenchWindowController.scalarToggleInspector(_:)), key: "i", modifiers: [.command, .option]))
+        viewMenu.addItem(workbenchMenuItem("Show Plotter", #selector(WorkbenchWindowController.scalarTogglePlotter(_:)), key: "p", modifiers: [.command, .option]))
+        viewMenu.addItem(.separator())
+        viewMenu.addItem(workbenchMenuItem("Command Palette…", #selector(WorkbenchWindowController.scalarShowCommandPalette(_:)), key: "k"))
+        viewMenuItem.submenu = viewMenu
+        mainMenu.addItem(viewMenuItem)
+
         // Window Menu
         let windowMenuItem = NSMenuItem()
         let windowMenu = NSMenu(title: "Window")
@@ -181,6 +217,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         NSApp.mainMenu = mainMenu
         NSApp.windowsMenu = windowMenu
+    }
+
+    /// A menu item with no target, so it acts on whichever Workbench window is key.
+    private func workbenchMenuItem(
+        _ title: String,
+        _ action: Selector,
+        key: String = "",
+        modifiers: NSEvent.ModifierFlags = [.command]
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        if !key.isEmpty {
+            item.keyEquivalentModifierMask = modifiers
+        }
+        return item
     }
 
     // MARK: - Menu Bar Status Item

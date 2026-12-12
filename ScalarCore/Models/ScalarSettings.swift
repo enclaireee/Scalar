@@ -37,6 +37,22 @@ public enum NumberFormatStyle: String, Codable, Sendable, CaseIterable, Identifi
     }
 }
 
+/// Which form leads on a Workbench line whose answer is a single number.
+public enum WorkbenchAnswerLead: String, Codable, Sendable, CaseIterable, Identifiable {
+    /// `338.63` first, with the exact form `50000/(47π)` beside it.
+    case decimal
+    /// The exact form first, with `≈ 338.63` beside it.
+    case exact
+
+    public var id: String { rawValue }
+    public var displayName: String {
+        switch self {
+        case .decimal: return "Decimal"
+        case .exact: return "Exact"
+        }
+    }
+}
+
 public enum AppTheme: String, Codable, Sendable, CaseIterable, Identifiable {
     case system
     case dark
@@ -68,6 +84,7 @@ public final class ScalarSettings {
         static let angleMode = "scalar.angleMode"
         static let imagUnit = "scalar.imagUnit"
         static let numberFormat = "scalar.numberFormat"
+        static let workbenchAnswerLead = "scalar.workbenchAnswerLead"
         static let decimalPrecision = "scalar.decimalPrecision"
         static let enableSIPrefixes = "scalar.enableSIPrefixes"
         static let enableParallelOp = "scalar.enableParallelOp"
@@ -121,6 +138,10 @@ public final class ScalarSettings {
 
     public var numberFormat: NumberFormatStyle {
         didSet { defaults.set(numberFormat.rawValue, forKey: Keys.numberFormat) }
+    }
+
+    public var workbenchAnswerLead: WorkbenchAnswerLead {
+        didSet { defaults.set(workbenchAnswerLead.rawValue, forKey: Keys.workbenchAnswerLead) }
     }
 
     public var decimalPrecision: Int {
@@ -260,6 +281,12 @@ public final class ScalarSettings {
             self.numberFormat = .engineering
         }
 
+        if let raw = userDefaults.string(forKey: Keys.workbenchAnswerLead), let val = WorkbenchAnswerLead(rawValue: raw) {
+            self.workbenchAnswerLead = val
+        } else {
+            self.workbenchAnswerLead = .decimal
+        }
+
         if userDefaults.object(forKey: Keys.decimalPrecision) != nil {
             self.decimalPrecision = min(max(userDefaults.integer(forKey: Keys.decimalPrecision), 1), 15)
         } else {
@@ -343,6 +370,7 @@ public final class ScalarSettings {
         angleMode = .rad
         imagUnit = .j
         numberFormat = .engineering
+        workbenchAnswerLead = .decimal
         decimalPrecision = 6
         enableSIPrefixes = true
         enableParallelOp = true

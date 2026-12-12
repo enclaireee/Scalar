@@ -66,6 +66,9 @@ A floating Spotlight-style math bar that stays out of your way until you need it
 Press **`⌘ ↩`** at any time to smoothly expand Quick Mode into a full engineering scratchpad.
 
 - **Multi-Tab Live Scratchpad (`⌘ T`)** — Organize calculations across sheets with cascading variables (`R = 4.7k`, `C = 100n`), custom functions (`H(s) = ...`), and `# comments`. Change one value at the top and every dependent line updates live.
+- **Answers You Can Read Whole** — Numbers lead with their decimal (`338.6`, then `= 50000/(47π)`), or with the exact form if you prefer (Settings ▸ Math & EE). An answer that doesn't fit beside its line moves under it instead of being cut off, and a note after `#` (`R = 4.7k  # Ω`) sits beside it like a unit.
+- **Errors in Plain Words** — "There's an extra “)”", with the character at fault marked in red and a hint for what to try.
+- **Every Command Within Reach (`⌘ K`)** — The command palette, the Sheet and View menus and each line's ⋯ menu hold every action with its shortcut. Syntax hints appear as you type a command such as `laplace` or `partfrac`, and <kbd>Tab</kbd> finishes its name.
 - **Wolfram-Style Result Inspector** — Click any line to explore alternate forms, exact vs. decimal values, derivatives, poles & zeros, partial fractions, and inverse Laplace transforms.
 - **120fps Interactive Plotter** — Switch seamlessly between **2D Cartesian** (with root and extrema detection), **Bode** (magnitude, phase, cutoff frequency, and stability margins), and **s-Plane Pole-Zero** maps—with smooth pan, zoom, and crosshair readouts.
 - **Searchable History Drawer** — Filter, revisit, or pin past calculations in one click.
@@ -155,12 +158,18 @@ Scalar understands natural mathematical and engineering notation out of the box.
 | <kbd>↑</kbd> / <kbd>↓</kbd> | Step through History in an empty Quick Mode bar |
 | <kbd>Esc</kbd> | Dismiss Quick Mode (the answer is still saved to History) |
 | <kbd>⌘</kbd> <kbd>1</kbd> – <kbd>⌘</kbd> <kbd>3</kbd> | Run the contextual Quick Action pills, left to right (*Plot*, *Factor*, *Simplify*, *Bode*, etc.) |
-| <kbd>⌘</kbd> <kbd>C</kbd> | Copy plain result (or the selected text, when you've selected some) |
+| <kbd>⌘</kbd> <kbd>C</kbd> | Copy plain result (or the selected text, when you've selected some); in the Workbench, the selected line's |
 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>C</kbd> | Copy LaTeX formula |
 | <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>C</kbd> | Copy decimal approximation |
+| <kbd>⌘</kbd> <kbd>K</kbd> | Command palette: every Workbench command and syntax example *(Workbench)* |
 | <kbd>⌘</kbd> <kbd>T</kbd> | Open a new Scratchpad sheet *(Workbench)* |
+| <kbd>⌘</kbd> <kbd>D</kbd> | Duplicate the selected line *(Workbench)* |
+| <kbd>⌥</kbd> <kbd>↑</kbd> / <kbd>⌥</kbd> <kbd>↓</kbd> | Move the line up or down *(Workbench)* |
+| <kbd>⌘</kbd> <kbd>I</kbd> / <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>P</kbd> | Inspect / plot the selected line *(Workbench)* |
+| <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>S</kbd> · <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>I</kbd> · <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>P</kbd> | Show or hide History · Inspector · Plotter *(Workbench)* |
+| <kbd>Tab</kbd> | Finish a command's name while you type it (`partf` → `partfrac(`) *(Workbench)* |
 | <kbd>⌘</kbd> <kbd>⌫</kbd> | Clear to the start of the line; on an empty line, delete it *(Workbench)* |
-| <kbd>⌘</kbd> <kbd>Z</kbd> | Undo typing, a deleted line, a closed or cleared sheet, or removed History *(Workbench)* |
+| <kbd>⌘</kbd> <kbd>Z</kbd> | Undo typing, a deleted, moved or duplicated line, a closed or cleared sheet, or removed History *(Workbench)* |
 | <kbd>⌘</kbd> <kbd>,</kbd> | Open Scalar Settings |
 
 ---

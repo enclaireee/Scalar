@@ -454,6 +454,14 @@ struct SettingsView: View {
                 SpecRow("Significant digits") {
                     ScalarStepper(value: $settings.decimalPrecision, range: 2...15, label: "Significant digits")
                 }
+
+                SpecRow("Workbench answers", detail: "Which form of a number a sheet line shows first. The other form follows it, smaller.") {
+                    ScalarSegmentedControl(
+                        selection: $settings.workbenchAnswerLead,
+                        options: [(.decimal, "Decimal"), (.exact, "Exact")],
+                        segmentWidth: 72
+                    )
+                }
             }
 
             SpecSection("Input") {
@@ -935,15 +943,23 @@ struct SettingsView: View {
             ReferenceItem("R = 4.7k", "Assign variable"),
             ReferenceItem("f(x) = sin(x)/x", "Define function"),
             ReferenceItem("# Heading / // note", "Section heading or comment", copy: "# Heading"),
+            ReferenceItem("R = 4.7k  # Ω", "A note after # is shown beside the answer, like a unit", copy: "R = 4.7k  # Ω"),
+            ReferenceItem("partf ⇥", "Tab finishes a command's name: partfrac(", copy: "partfrac("),
             ReferenceItem("⌥Space", "Toggle Quick Bar"),
             ReferenceItem("↩", "Quick Bar: copy the answer, save it to History and close"),
             ReferenceItem("↑ / ↓", "Quick Bar: step through History"),
             ReferenceItem("⌘↩", "Open in Workbench"),
             ReferenceItem("⌘N", "New Workbench window"),
             ReferenceItem("⌘T", "New sheet tab"),
+            ReferenceItem("⌘K", "Command palette: every Workbench command and syntax example"),
             ReferenceItem("⌘E", "Export / Actions menu"),
+            ReferenceItem("⌘C", "Workbench: copy the selected line's answer (or the selected text)"),
+            ReferenceItem("⌥⌘C / ⇧⌘C", "Workbench: copy the decimal / the LaTeX"),
+            ReferenceItem("⌘D", "Duplicate line"),
+            ReferenceItem("⌘I / ⇧⌘P", "Inspect / plot the selected line"),
+            ReferenceItem("⌃⌘S / ⌥⌘I / ⌥⌘P", "Show or hide History / Inspector / Plotter"),
             ReferenceItem("⌘⌫", "Clear to line start; on an empty line, delete it"),
-            ReferenceItem("⌘Z", "Undo a deleted line, closed sheet or cleared History"),
+            ReferenceItem("⌘Z", "Undo typing, a deleted, moved or duplicated line, a closed sheet or cleared History"),
             ReferenceItem("⌥↑ / ⌥↓", "Reorder scratchpad line"),
             ReferenceItem("⌘,", "Open Settings")
         ])

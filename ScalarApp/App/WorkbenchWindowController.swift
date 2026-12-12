@@ -246,4 +246,124 @@ final class WorkbenchWindowController: NSWindowController, NSWindowDelegate {
         isClosed = true
         onClose(self)
     }
+
+    // MARK: - Sheet & View Menu Commands
+
+    // The menu bar's Sheet and View items have no target: the responder chain brings them to
+    // the key Workbench window's controller, and they're unavailable while no Workbench is key.
+
+    private func animated(_ body: () -> Void) {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+            body()
+        }
+    }
+
+    @objc func scalarNewSheet(_ sender: Any?) {
+        animated { _ = viewModel.addSheet() }
+    }
+
+    @objc func scalarRenameSheet(_ sender: Any?) {
+        viewModel.requestRenameActiveSheet()
+    }
+
+    @objc func scalarCloseSheet(_ sender: Any?) {
+        animated { viewModel.closeActiveSheet() }
+    }
+
+    @objc func scalarClearSheet(_ sender: Any?) {
+        viewModel.clearActiveSheet()
+    }
+
+    @objc func scalarDuplicateLine(_ sender: Any?) {
+        viewModel.duplicateSelectedLine()
+    }
+
+    @objc func scalarMoveLineUp(_ sender: Any?) {
+        viewModel.moveSelectedLine(direction: -1)
+    }
+
+    @objc func scalarMoveLineDown(_ sender: Any?) {
+        viewModel.moveSelectedLine(direction: 1)
+    }
+
+    @objc func scalarDeleteLine(_ sender: Any?) {
+        guard let id = viewModel.selectedLineID else { return }
+        _ = viewModel.deleteLine(id: id)
+    }
+
+    @objc func scalarCopyResult(_ sender: Any?) {
+        viewModel.copySelectedResult()
+    }
+
+    @objc func scalarCopyDecimal(_ sender: Any?) {
+        viewModel.copySelectedDecimal()
+    }
+
+    @objc func scalarCopyLatex(_ sender: Any?) {
+        viewModel.copySelectedLatex()
+    }
+
+    @objc func scalarInspectLine(_ sender: Any?) {
+        animated { viewModel.inspectSelectedLine() }
+    }
+
+    @objc func scalarPlotLine(_ sender: Any?) {
+        animated { viewModel.plotSelectedLine() }
+    }
+
+    @objc func scalarPinLine(_ sender: Any?) {
+        animated { viewModel.togglePinSelectedLine() }
+    }
+
+    @objc func scalarScrubLine(_ sender: Any?) {
+        animated { viewModel.toggleScrubberForSelectedLine() }
+    }
+
+    @objc func scalarToggleHistory(_ sender: Any?) {
+        animated { viewModel.showHistoryDrawer.toggle() }
+    }
+
+    @objc func scalarToggleInspector(_ sender: Any?) {
+        animated { viewModel.showInspector.toggle() }
+    }
+
+    @objc func scalarTogglePlotter(_ sender: Any?) {
+        animated { viewModel.togglePlotPane() }
+    }
+
+    @objc func scalarShowCommandPalette(_ sender: Any?) {
+        viewModel.isCommandPaletteOpen = true
+    }
+}
+
+extension WorkbenchWindowController: NSMenuItemValidation {
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        let hasLine = viewModel.selectedLine != nil
+        switch menuItem.action {
+        case #selector(scalarToggleHistory(_:)):
+            menuItem.title = viewModel.showHistoryDrawer ? "Hide History" : "Show History"
+        case #selector(scalarToggleInspector(_:)):
+            menuItem.title = viewModel.showInspector ? "Hide Inspector" : "Show Inspector"
+        case #selector(scalarTogglePlotter(_:)):
+            menuItem.title = viewModel.showPlotPane ? "Hide Plotter" : "Show Plotter"
+        case #selector(scalarPinLine(_:)):
+            let isPinned = viewModel.selectedLineID.map { viewModel.isLinePinnedForPlot($0) } ?? false
+            menuItem.title = isPinned ? "Unpin from Plot Overlay" : "Pin to Plot Overlay"
+            return hasLine
+        case #selector(scalarDuplicateLine(_:)),
+             #selector(scalarMoveLineUp(_:)),
+             #selector(scalarMoveLineDown(_:)),
+             #selector(scalarDeleteLine(_:)),
+             #selector(scalarCopyResult(_:)),
+             #selector(scalarCopyDecimal(_:)),
+             #selector(scalarCopyLatex(_:)),
+             #selector(scalarInspectLine(_:)),
+             #selector(scalarPlotLine(_:)),
+             #selector(scalarScrubLine(_:)):
+            return hasLine
+        default:
+            break
+        }
+        return true
+    }
 }

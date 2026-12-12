@@ -239,6 +239,8 @@ struct PlotCanvasView: View {
     @State private var lastPayloadRange: (Double, Double)? = nil
     @State private var rangeDebounceTask: Task<Void, Never>? = nil
     @State private var copiedPNG: Bool = false
+    /// The pointer is over the plot: the zoom controls show only then (or while zoomed or panned).
+    @State private var isPointerInside: Bool = false
     @Environment(\.colorScheme) private var colorScheme
 
     private enum PayloadKind: Equatable {
@@ -391,10 +393,16 @@ struct PlotCanvasView: View {
                     .allowsHitTesting(false)
             }
 
-            if !compact && !isExporting {
+            if !compact && !isExporting && (isPointerInside || zoomScale != 1.0 || panOffset != .zero || hasCustomRange) {
                 zoomControls
                     .padding(12)
+                    .transition(.opacity)
             }
+        }
+        .animation(.easeOut(duration: 0.14), value: isPointerInside)
+        .onHover { hovering in
+            guard !isExporting else { return }
+            isPointerInside = hovering
         }
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -1267,8 +1275,18 @@ struct PlotCanvasView: View {
         let magMin = floor(((allFiniteMag.min() ?? -60) - 6) / 10) * 10
         let magMax = ceil(((allFiniteMag.max() ?? 10) + 6) / 10) * 10
 
-        let phaseMin = min(-180, floor(((allFinitePhase.min() ?? -180) - 10) / 45) * 45)
-        let phaseMax = max(0, ceil(((allFinitePhase.max() ?? 0) + 10) / 45) * 45)
+        // Phase axis: the 45° gridlines just around the curve (an RC filter gets 0° to −90°, not
+        // −180° to 45°). Half a degree of tolerance keeps a curve that ends exactly on a gridline
+        // from adding an empty band; at least two bands are shown.
+        let phaseLo = allFinitePhase.min() ?? -180
+        let phaseHi = allFinitePhase.max() ?? 0
+        var phaseMin = floor((phaseLo + 0.5) / 45) * 45
+        var phaseMax = ceil((phaseHi - 0.5) / 45) * 45
+        if phaseMax - phaseMin < 90 {
+            let center = (phaseMin + phaseMax) * 0.5
+            phaseMin = floor((center - 45) / 45) * 45
+            phaseMax = phaseMin + 90
+        }
 
         return BodeBounds(
             magRect: magRect,

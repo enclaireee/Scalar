@@ -50,10 +50,14 @@ struct ComprehensiveModeView: View {
     private static let toolbarIslandHeight: CGFloat = 30
     private static let sidebarHeaderHeight: CGFloat = ScalarMetrics.paneHeaderHeight
     private static let historyWidth: CGFloat = 248
+    /// The narrowest the sheet may get beside a docked History; below it History floats over the sheet.
+    private static let minDockedSheetWidth: CGFloat = 520
     private static let inspectorWidth: CGFloat = 288
     private static let statusBarHeight: CGFloat = ScalarMetrics.statusBarHeight
     private static let minPlotHeight: CGFloat = 160
     private static let maxPlotHeight: CGFloat = 480
+    private static let inputFont = NSFont.monospacedSystemFont(ofSize: 15, weight: .regular)
+    private static let errorRed = Color(nsColor: .systemRed)
 
     private var springAnim: Animation {
         reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.28, dampingFraction: 0.88)
@@ -82,14 +86,17 @@ struct ComprehensiveModeView: View {
                 HairlineDivider()
 
                 GeometryReader { geo in
-                    let leftWidth: CGFloat = vm.showHistoryDrawer ? (Self.historyWidth + 0.5) : 0
                     let rightWidth: CGFloat = vm.showInspector ? (Self.inspectorWidth + 0.5) : 0
-                    let centerWidth = max(320, geo.size.width - leftWidth - rightWidth)
+                    // History docks beside the sheet while the sheet keeps a comfortable width;
+                    // in a narrower window it floats over the sheet instead of squeezing it.
+                    let dockHistory = geo.size.width - rightWidth - Self.historyWidth >= Self.minDockedSheetWidth
+                    let showDockedHistory = vm.showHistoryDrawer && dockHistory
+                    let showFloatingHistory = vm.showHistoryDrawer && !dockHistory
                     let maxAllowedPlot = max(Self.minPlotHeight, geo.size.height * 0.58)
                     let clampedPlotHeight = min(plotPaneHeight, maxAllowedPlot)
 
                     HStack(spacing: 0) {
-                        if vm.showHistoryDrawer {
+                        if showDockedHistory {
                             HStack(spacing: 0) {
                                 historyDrawer
                                     .frame(width: Self.historyWidth)
@@ -101,7 +108,7 @@ struct ComprehensiveModeView: View {
 
                         // Center: Scratchpad + Dynamically Clamped Plotter + Quiet Status Bar
                         VStack(spacing: 0) {
-                            scratchpadArea(centerWidth: centerWidth)
+                            scratchpadArea
 
                             if vm.showPlotPane {
                                 VStack(spacing: 0) {
@@ -119,6 +126,12 @@ struct ComprehensiveModeView: View {
                         .clipped()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .layoutPriority(1)
+                        .overlay(alignment: .topLeading) {
+                            if showFloatingHistory {
+                                floatingHistory
+                                    .transition(reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
+                            }
+                        }
 
                         if vm.showInspector {
                             HStack(spacing: 0) {
@@ -148,9 +161,15 @@ struct ComprehensiveModeView: View {
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
                     .allowsHitTesting(false)
             }
+
+            if vm.isCommandPaletteOpen {
+                commandPaletteOverlay
+                    .transition(.opacity)
+            }
         }
         .ignoresSafeArea(.container, edges: .top)
         .animation(springAnim, value: vm.toastMessage)
+        .animation(.easeOut(duration: 0.14), value: vm.isCommandPaletteOpen)
         .background(silentKeyboardShortcuts)
         .onAppear {
             vm.evaluateActiveSheet()
@@ -164,6 +183,23 @@ struct ComprehensiveModeView: View {
         .onChange(of: focusedLineID) { _, newFocus in
             if let id = newFocus {
                 vm.onLineFocused(id)
+                // Focus from code or the arrow keys selects the whole line; start at its end instead.
+                DispatchQueue.main.async {
+                    FieldEditorBridge.collapseSelectAllToEnd()
+                }
+            }
+        }
+        .onChange(of: vm.isCommandPaletteOpen) { _, isOpen in
+            // Back to the line you were on once the palette closes.
+            if !isOpen, let id = vm.selectedLineID {
+                DispatchQueue.main.async {
+                    focusedLineID = id
+                }
+            }
+        }
+        .onChange(of: vm.renameSheetRequest) { _, _ in
+            if let sheet = vm.activeSheet {
+                beginTabRename(sheet)
             }
         }
         .onChange(of: vm.requestedFocusLineID) { _, requested in
@@ -192,7 +228,8 @@ struct ComprehensiveModeView: View {
     private var workbenchToolbar: some View {
         ScalarGlassContainer(spacing: 8) {
             HStack(alignment: .center, spacing: 10) {
-                // Left: History drawer toggle
+                // Left: History drawer toggle (a neutral "on" state: orange is kept for the answer
+                // and the active sheet).
                 Button {
                     withAnimation(springAnim) {
                         vm.showHistoryDrawer.toggle()
@@ -200,19 +237,23 @@ struct ComprehensiveModeView: View {
                 } label: {
                     Image(systemName: "sidebar.left")
                         .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(vm.showHistoryDrawer ? ScalarBrand.accentText : glassInk)
+                        .foregroundStyle(glassInk)
                         .frame(width: Self.toolbarIslandHeight, height: Self.toolbarIslandHeight)
+                        .background(
+                            Circle()
+                                .fill(Color.primary.opacity(vm.showHistoryDrawer ? 0.10 : 0))
+                        )
                 }
                 .buttonStyle(.plain)
-                .scalarGlassCircle(
-                    interactive: true,
-                    tint: vm.showHistoryDrawer ? ScalarBrand.accent.opacity(0.18) : nil
-                )
-                .help("Toggle History")
+                .scalarGlassCircle(interactive: true)
+                .help(vm.showHistoryDrawer ? "Hide History (⌃⌘S)" : "Show History (⌃⌘S)")
+                .accessibilityLabel("History")
+                .accessibilityAddTraits(vm.showHistoryDrawer ? .isSelected : [])
                 .fixedSize()
 
-                // Hug-content Sheet Tabs + `+` (falls back to horizontal ScrollView with trailing fade on overflow)
-                HStack(spacing: 6) {
+                // Sheet tabs and `+` share one glass capsule, like a segmented control; the active
+                // sheet wears the molten wash. Overflowing tabs scroll with a trailing fade.
+                HStack(spacing: 0) {
                     ViewThatFits(in: .horizontal) {
                         tabStripRow
                             .fixedSize(horizontal: true, vertical: false)
@@ -233,7 +274,6 @@ struct ComprehensiveModeView: View {
                             }
                         )
                     }
-                    .frame(height: Self.toolbarIslandHeight + 2)
 
                     Button {
                         withAnimation(springAnim) {
@@ -241,15 +281,18 @@ struct ComprehensiveModeView: View {
                         }
                     } label: {
                         Image(systemName: "plus")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(glassInk)
-                            .frame(width: Self.toolbarIslandHeight, height: Self.toolbarIslandHeight)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(glassSecondaryInk)
+                            .frame(width: Self.toolbarIslandHeight - 4, height: Self.toolbarIslandHeight - 4)
                     }
-                    .buttonStyle(.plain)
-                    .scalarGlassCircle(interactive: true)
+                    .buttonStyle(ScalarHoverButtonStyle(cornerRadius: (Self.toolbarIslandHeight - 4) / 2))
                     .help("New Sheet (⌘T)")
+                    .accessibilityLabel("New Sheet")
                     .fixedSize()
                 }
+                .padding(ScalarSpace.xxs)
+                .frame(height: Self.toolbarIslandHeight)
+                .scalarGlassCapsule(interactive: false)
 
                 // Draggable empty space (backed by WindowDragArea)
                 Spacer(minLength: 12)
@@ -268,20 +311,17 @@ struct ComprehensiveModeView: View {
                         glassToolbarIconButton(
                             systemImage: "chart.xyaxis.line",
                             isActive: vm.showPlotPane,
-                            help: "Toggle Plotter"
+                            help: vm.showPlotPane ? "Hide Plotter (⌥⌘P)" : "Show Plotter (⌥⌘P)"
                         ) {
                             withAnimation(springAnim) {
-                                vm.showPlotPane.toggle()
-                                if vm.showPlotPane {
-                                    vm.refreshActivePlot(resetKey: false)
-                                }
+                                vm.togglePlotPane()
                             }
                         }
 
                         glassToolbarIconButton(
                             systemImage: "sidebar.right",
                             isActive: vm.showInspector,
-                            help: "Toggle Inspector"
+                            help: vm.showInspector ? "Hide Inspector (⌥⌘I)" : "Show Inspector (⌥⌘I)"
                         ) {
                             withAnimation(springAnim) {
                                 vm.showInspector.toggle()
@@ -295,7 +335,7 @@ struct ComprehensiveModeView: View {
                         glassToolbarIconButton(
                             systemImage: "ellipsis",
                             isActive: showExportPopover,
-                            help: "Export & Actions (⌘E)"
+                            help: "Export & Actions (⌘E) · All Commands (⌘K)"
                         ) {
                             showExportPopover.toggle()
                         }
@@ -326,7 +366,7 @@ struct ComprehensiveModeView: View {
     }
 
     private var tabStripRow: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 0) {
             ForEach(vm.scratchpadStore.sheets) { sheet in
                 sheetTabItem(sheet)
             }
@@ -357,16 +397,8 @@ struct ComprehensiveModeView: View {
             } else {
                 Text(sheet.title)
                     .font(.system(size: 11.5, weight: isActive ? .semibold : .medium))
-                    .foregroundStyle(isActive ? glassInk : glassSecondaryInk)
+                    .foregroundStyle(isActive ? ScalarBrand.accentText : glassSecondaryInk)
                     .lineLimit(1)
-                    .onTapGesture(count: 2) {
-                        beginTabRename(sheet)
-                    }
-                    .onTapGesture {
-                        withAnimation(.easeOut(duration: 0.14)) {
-                            vm.selectSheet(id: sheet.id)
-                        }
-                    }
             }
 
             if showClose {
@@ -380,25 +412,47 @@ struct ComprehensiveModeView: View {
                         .foregroundStyle(glassSecondaryInk)
                         .frame(width: 16, height: 16)
                 }
-                .buttonStyle(.plain)
-                .help("Close Sheet")
+                .buttonStyle(ScalarHoverButtonStyle(cornerRadius: 8))
+                .help("Close Sheet (⌘Z brings it back)")
             }
         }
         .padding(.leading, 12)
-        .padding(.trailing, showClose ? 8 : 12)
-        .frame(height: Self.toolbarIslandHeight)
-        .scalarGlassCapsule(
-            interactive: true,
-            tint: isActive ? ScalarBrand.accent.opacity(colorScheme == .dark ? 0.22 : 0.18) : nil
-        )
+        .padding(.trailing, showClose ? 6 : 12)
+        .frame(height: Self.toolbarIslandHeight - 4)
+        .background {
+            if isActive {
+                ScalarAccentWash(shape: Capsule(style: .continuous))
+            } else if isHovered {
+                Capsule(style: .continuous)
+                    .fill(Color.primary.opacity(0.06))
+            }
+        }
         .contentShape(Capsule())
+        // The whole tab answers clicks, at once; a double click renames it.
+        .onTapGesture {
+            guard !isEditing, !isActive else { return }
+            withAnimation(.easeOut(duration: 0.18)) {
+                vm.selectSheet(id: sheet.id)
+            }
+        }
+        .simultaneousGesture(
+            TapGesture(count: 2).onEnded {
+                guard !isEditing else { return }
+                beginTabRename(sheet)
+            }
+        )
+        .accessibilityElement(children: isEditing ? .contain : .combine)
+        .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(named: "Rename") {
+            beginTabRename(sheet)
+        }
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.11)) {
                 hoveredTabID = hovering ? sheet.id : (hoveredTabID == sheet.id ? nil : hoveredTabID)
             }
         }
         .contextMenu {
-            Button("Rename Sheet") {
+            Button("Rename Sheet…") {
                 beginTabRename(sheet)
             }
             Button("New Sheet") {
@@ -443,6 +497,11 @@ struct ComprehensiveModeView: View {
 
     private var exportActionsPopover: some View {
         VStack(alignment: .leading, spacing: 2) {
+            popoverActionRow(title: "All Commands…", shortcut: "⌘K", icon: "command") {
+                showExportPopover = false
+                vm.isCommandPaletteOpen = true
+            }
+
             popoverActionRow(title: "New Window", shortcut: "⌘N", icon: "macwindow.badge.plus") {
                 showExportPopover = false
                 onNewWindow()
@@ -515,27 +574,29 @@ struct ComprehensiveModeView: View {
         .disabled(disabled)
     }
 
+    /// An icon button in the toolbar's glass capsule. "On" is a neutral fill: in the toolbar,
+    /// orange belongs to the active sheet alone.
     private func glassToolbarIconButton(systemImage: String, isActive: Bool, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(isActive ? ScalarBrand.accentText : glassInk)
+                .foregroundStyle(glassInk)
                 .frame(width: 28, height: 24)
                 .background(
                     Capsule()
-                        .fill(isActive ? ScalarBrand.accent.opacity(0.18) : Color.clear)
+                        .fill(Color.primary.opacity(isActive ? 0.10 : 0))
                 )
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     // MARK: - Editorial Scratchpad Canvas
 
-    private func scratchpadArea(centerWidth: CGFloat) -> some View {
-        let answerMaxWidth = min(340, max(160, centerWidth * 0.46))
-
-        return Group {
+    private var scratchpadArea: some View {
+        Group {
             if let sheet = vm.activeSheet {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -544,8 +605,7 @@ struct ComprehensiveModeView: View {
                                 scratchpadRow(
                                     index: index,
                                     line: line,
-                                    totalLines: sheet.lines.count,
-                                    answerMaxWidth: answerMaxWidth
+                                    totalLines: sheet.lines.count
                                 )
                                 .id(line.id)
                             }
@@ -578,9 +638,20 @@ struct ComprehensiveModeView: View {
                         .padding(.bottom, 28)
                     }
                     .onChange(of: focusedLineID) { _, newID in
+                        // Only as far as needed: clicking a line never makes the sheet jump.
                         if let id = newID {
                             withAnimation(.easeOut(duration: 0.14)) {
-                                proxy.scrollTo(id, anchor: .center)
+                                proxy.scrollTo(id)
+                            }
+                        }
+                    }
+                    .onChange(of: vm.showPlotPane) { _, isShowing in
+                        // The plotter takes the bottom of the window; keep the plotted line in view
+                        // once it has opened.
+                        guard isShowing, let id = vm.selectedLineID else { return }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                proxy.scrollTo(id)
                             }
                         }
                     }
@@ -593,185 +664,83 @@ struct ComprehensiveModeView: View {
     private func scratchpadRow(
         index: Int,
         line: ScratchpadLine,
-        totalLines: Int,
-        answerMaxWidth: CGFloat
+        totalLines: Int
     ) -> some View {
         let isSelected = vm.selectedLineID == line.id
+        let isFocused = focusedLineID == line.id
         let isHovered = hoveredRowID == line.id
         let trimmed = line.input.trimmingCharacters(in: .whitespaces)
         let isHeading = trimmed.hasPrefix("#")
         let isSlashComment = trimmed.hasPrefix("//") && !vm.settings.allowDoubleSlashParallel
         let isComment = isHeading || isSlashComment
+        let expression = vm.expressionText(of: line)
+        let note = isComment ? nil : ScratchpadLineParts.split(line.input).note
+        let isCalculable = !isComment && !expression.trimmingCharacters(in: .whitespaces).isEmpty
         let hasResult = (line.lastLatex?.isEmpty == false) || (line.lastExact?.isEmpty == false)
+        let explainedError: ExplainedError? = {
+            guard isCalculable, let raw = line.lastError, !raw.isEmpty else { return nil }
+            return ScalarErrorExplainer.explain(raw, input: expression)
+        }()
+        let syntaxHint: SyntaxGuideEntry? = (isFocused && !isComment && explainedError == nil)
+            ? ScalarSyntaxGuide.entry(forInput: expression)
+            : nil
         let scrubSpec = vm.parameterScrubSpec(for: line)
         let isScrubberOpen = scrubSpec != nil && vm.openScrubberLineIDs.contains(line.id)
         let isPinnedOverlay = vm.isLinePinnedForPlot(line.id)
-        let showActions = !trimmed.isEmpty && !isComment && (isHovered || isSelected || isScrubberOpen || isPinnedOverlay)
+        let showMenu = isCalculable && (isHovered || isSelected)
 
-        return VStack(spacing: 0) {
-            HStack(alignment: .center, spacing: 14) {
-                // Whisper-quiet line number (with subtle pin indicator when pinned to plot overlay)
-                HStack(spacing: 3) {
-                    if isPinnedOverlay {
-                        Circle()
-                            .fill(ScalarBrand.accent)
-                            .frame(width: 5, height: 5)
-                    }
-                    Text("\(index + 1)")
-                        .font(.system(size: 11, weight: .regular))
-                        .monospacedDigit()
-                        .foregroundStyle(isSelected ? ScalarBrand.accentText : Color.secondary.opacity(0.35))
-                }
-                .frame(width: 24, alignment: .trailing)
-                .offset(y: 0.5)
+        return VStack(alignment: .leading, spacing: 0) {
+            ScratchpadRowLayout(
+                inputTextWidth: isComment ? 0 : ScratchpadRowLayout.inputTextWidth(line.input, font: Self.inputFont)
+            ) {
+                lineNumberGutter(index: index, isSelected: isSelected, isPinned: isPinnedOverlay)
+                    .scratchpadRowSlot(.gutter)
 
-                // Expression input with full keyboard navigation & editing flow
-                TextField(
-                    index == 0 ? "R = 4.7k   or   f(x) = sin(x)/x" : "",
-                    text: Binding(
-                        get: { line.input },
-                        set: { newVal in
-                            vm.updateLineInput(id: line.id, text: newVal)
-                        }
-                    )
+                lineInputField(
+                    index: index,
+                    line: line,
+                    totalLines: totalLines,
+                    isHeading: isHeading,
+                    isSlashComment: isSlashComment
                 )
-                .textFieldStyle(.plain)
-                .font(rowInputFont(isHeading: isHeading, isSlashComment: isSlashComment))
-                .foregroundStyle(rowInputColor(isHeading: isHeading, isSlashComment: isSlashComment))
-                .focused($focusedLineID, equals: line.id)
-                .onSubmit {
-                    if let newID = vm.insertLineAfter(id: line.id) {
-                        DispatchQueue.main.async {
-                            focusedLineID = newID
-                        }
+                .scratchpadRowSlot(.input)
+
+                if isCalculable && hasResult && explainedError == nil {
+                    rowAnswer(for: line, note: note)
+                        .scratchpadRowSlot(.answer)
+                }
+
+                Group {
+                    if isCalculable {
+                        lineActionsMenu(for: line, index: index, totalLines: totalLines)
+                            .opacity(showMenu ? 1 : 0)
+                            .allowsHitTesting(showMenu)
+                    } else {
+                        Color.clear
+                            .frame(width: 24, height: 24)
                     }
                 }
-                .onKeyPress(.delete) {
-                    if line.input.isEmpty && totalLines > 1 {
-                        if let nextFocus = vm.deleteLine(id: line.id) {
-                            DispatchQueue.main.async {
-                                focusedLineID = nextFocus
-                            }
-                        }
-                        return .handled
-                    }
-                    return .ignored
-                }
-                .onKeyPress(keys: [.upArrow, .downArrow], phases: .down) { press in
-                    let delta = press.key == .upArrow ? -1 : 1
-                    if press.modifiers.contains(.option) {
-                        vm.moveLine(id: line.id, direction: delta)
-                        return .handled
-                    }
-                    // ⌘↑ / ⌘↓ keep their macOS meaning (start / end of the text).
-                    if press.modifiers.isEmpty {
-                        if let adjacent = vm.focusAdjacentLine(from: line.id, offset: delta) {
-                            focusedLineID = adjacent
-                        }
-                        return .handled
-                    }
-                    return .ignored
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 8)
-
-                // Right-aligned live answer + quiet secondary chips + compact hover actions
-                HStack(alignment: .center, spacing: 12) {
-                    if let err = line.lastError, !err.isEmpty {
-                        Text(err)
-                            .font(.system(size: 12))
-                            .foregroundStyle(ScalarBrand.accentText)
-                            .lineLimit(1)
-                            .frame(maxWidth: answerMaxWidth, alignment: .trailing)
-                    } else if let latex = line.lastLatex, !latex.isEmpty {
-                        let answerContent = HStack(alignment: .center, spacing: 8) {
-                            MathFormulaView(
-                                latex: latex,
-                                fontSize: CGFloat(max(14, vm.settings.mathFontSize - 2)),
-                                color: .primary.opacity(0.94)
-                            )
-                            if let numeric = line.lastNumeric, !numeric.isEmpty, numeric != line.lastExact {
-                                Text("≈ \(numeric)")
-                                    .font(.system(size: 12.5, weight: .regular))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                                    .contentTransition(.numericText())
-                                    .fixedSize()
-                            }
-                            rowSecondaryChip(for: line)
-                        }
-
-                        ViewThatFits(in: .horizontal) {
-                            answerContent
-                                .fixedSize()
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                answerContent
-                            }
-                        }
-                        .frame(maxWidth: answerMaxWidth, alignment: .trailing)
-                    } else if let exact = line.lastExact, !exact.isEmpty {
-                        HStack(alignment: .center, spacing: 8) {
-                            Text(exact)
-                                .font(.system(size: 14.5, weight: .regular))
-                                .monospacedDigit()
-                                .foregroundStyle(.primary.opacity(0.94))
-                                .lineLimit(1)
-                                .contentTransition(.numericText())
-                            rowSecondaryChip(for: line)
-                        }
-                        .frame(maxWidth: answerMaxWidth, alignment: .trailing)
-                    }
-
-                    // Dynamic compact hover action slot (no rigid 78pt empty reservation)
-                    HStack(spacing: 4) {
-                        if scrubSpec != nil {
-                            Button {
-                                withAnimation(springAnim) {
-                                    vm.toggleScrubber(for: line)
-                                }
-                            } label: {
-                                Image(systemName: "slider.horizontal.3")
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(isScrubberOpen ? ScalarBrand.accentText : Color.secondary)
-                                    .frame(width: 24, height: 24)
-                            }
-                            .buttonStyle(ScalarHoverButtonStyle(cornerRadius: 7, isActive: isScrubberOpen, accentTint: true))
-                            .help("Toggle Interactive Parameter Scrubber")
-                        }
-
-                        if hasResult {
-                            CopyFeedbackButton(
-                                helpText: "Copy Result",
-                                iconSize: 11,
-                                buttonSize: 24,
-                                cornerRadius: 7
-                            ) {
-                                vm.copyText(line.lastExact ?? line.lastNumeric ?? "", label: "Result")
-                            }
-                        }
-
-                        Button {
-                            withAnimation(springAnim) {
-                                vm.showInspector = true
-                            }
-                            vm.selectLineForInspection(line, openInspector: true)
-                        } label: {
-                            Image(systemName: "sparkle.magnifyingglass")
-                                .font(.system(size: 11))
-                                .foregroundStyle(isSelected ? ScalarBrand.accentText : Color.secondary)
-                                .frame(width: 24, height: 24)
-                        }
-                        .buttonStyle(ScalarHoverButtonStyle(cornerRadius: 7))
-                        .help("Inspect Alternate Forms & Plot")
-                    }
-                    .fixedSize()
-                    .opacity(showActions ? 1.0 : 0.0)
-                    .allowsHitTesting(showActions)
-                }
+                .scratchpadRowSlot(.accessory)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, isHeading ? 8 : 10)
+            .padding(.vertical, isHeading ? 8 : 9)
             .frame(minHeight: isHeading ? 36 : 42)
+
+            if let explainedError {
+                // A line being typed shows its problem once you pause; any other line at once.
+                SettledReveal(key: "\(line.input)|\(isFocused)", delay: isFocused ? 0.9 : 0) {
+                    lineErrorView(explainedError, source: expression)
+                        .padding(.leading, Self.rowContentInset)
+                        .padding(.trailing, 14)
+                        .padding(.bottom, 10)
+                }
+            } else if let syntaxHint {
+                syntaxHintView(syntaxHint, canComplete: ScalarSyntaxGuide.completion(forInput: line.input) != nil)
+                    .padding(.leading, Self.rowContentInset)
+                    .padding(.trailing, 14)
+                    .padding(.bottom, 9)
+                    .transition(.opacity)
+            }
 
             if isHeading {
                 HairlineDivider(inset: 14)
@@ -815,66 +784,328 @@ struct ComprehensiveModeView: View {
         }
         .onTapGesture {
             focusedLineID = line.id
-            if !isComment && !trimmed.isEmpty {
+            if isCalculable {
                 vm.selectLineForInspection(line)
             }
         }
         .contextMenu {
-            if hasResult {
-                Button("Copy Result") {
-                    vm.copyText(line.lastExact ?? line.lastNumeric ?? "", label: "Result")
+            lineCommandItems(for: line, index: index, totalLines: totalLines)
+        }
+    }
+
+    /// Where a line's text starts: past the row inset, the line number and the gap after it.
+    private static let rowContentInset: CGFloat = 14 + 24 + 14
+
+    private func lineNumberGutter(index: Int, isSelected: Bool, isPinned: Bool) -> some View {
+        HStack(spacing: 3) {
+            if isPinned {
+                Circle()
+                    .fill(ScalarBrand.accent)
+                    .frame(width: 5, height: 5)
+                    .help("Pinned to the plot")
+            }
+            Text("\(index + 1)")
+                .font(.system(size: 11, weight: .regular))
+                .monospacedDigit()
+                .foregroundStyle(isSelected ? ScalarBrand.accentText : Color.secondary.opacity(0.35))
+        }
+        .frame(width: 24, alignment: .trailing)
+        .accessibilityHidden(true)
+    }
+
+    private func lineInputField(
+        index: Int,
+        line: ScratchpadLine,
+        totalLines: Int,
+        isHeading: Bool,
+        isSlashComment: Bool
+    ) -> some View {
+        TextField(
+            index == 0 ? "R = 4.7k   or   f(x) = sin(x)/x" : "",
+            text: Binding(
+                get: { line.input },
+                set: { newVal in
+                    vm.updateLineInput(id: line.id, text: newVal)
                 }
-                Button("Copy LaTeX") {
-                    vm.copyText(line.lastLatex ?? line.lastExact ?? "", label: "LaTeX")
+            )
+        )
+        .textFieldStyle(.plain)
+        .font(rowInputFont(isHeading: isHeading, isSlashComment: isSlashComment))
+        .foregroundStyle(rowInputColor(isHeading: isHeading, isSlashComment: isSlashComment))
+        .focused($focusedLineID, equals: line.id)
+        .onSubmit {
+            if let newID = vm.insertLineAfter(id: line.id) {
+                DispatchQueue.main.async {
+                    focusedLineID = newID
                 }
-                Divider()
+            }
+        }
+        .onKeyPress(.delete) {
+            if line.input.isEmpty && totalLines > 1 {
+                if let nextFocus = vm.deleteLine(id: line.id) {
+                    DispatchQueue.main.async {
+                        focusedLineID = nextFocus
+                    }
+                }
+                return .handled
+            }
+            return .ignored
+        }
+        .onKeyPress(keys: [.upArrow, .downArrow], phases: .down) { press in
+            let delta = press.key == .upArrow ? -1 : 1
+            if press.modifiers.contains(.option) {
+                vm.moveLine(id: line.id, direction: delta)
+                return .handled
+            }
+            // ⌘↑ / ⌘↓ keep their macOS meaning (start / end of the text).
+            if press.modifiers.isEmpty {
+                if let adjacent = vm.focusAdjacentLine(from: line.id, offset: delta) {
+                    focusedLineID = adjacent
+                }
+                return .handled
+            }
+            return .ignored
+        }
+        // Tab finishes a command's name while it's being typed (`partf` → `partfrac(`); otherwise
+        // it moves focus as usual.
+        .onKeyPress(.tab, phases: .down) { press in
+            guard press.modifiers.isEmpty,
+                  let completed = ScalarSyntaxGuide.completion(forInput: line.input)
+            else { return .ignored }
+            if !FieldEditorBridge.replaceText(with: completed) {
+                vm.updateLineInput(id: line.id, text: completed)
+            }
+            return .handled
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityLabel("Line \(index + 1)")
+    }
+
+    // MARK: Line Answer
+
+    /// The answer, at its natural width; when the row can't give it that much, it scrolls
+    /// sideways instead of being cut off.
+    private func rowAnswer(for line: ScratchpadLine, note: String?) -> some View {
+        ViewThatFits(in: .horizontal) {
+            rowAnswerContent(for: line, note: note)
+                .fixedSize()
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                rowAnswerContent(for: line, note: note)
+                    .fixedSize()
+            }
+        }
+    }
+
+    private func rowAnswerContent(for line: ScratchpadLine, note: String?) -> some View {
+        let display = RowAnswerDisplay(line: line, decimalFirst: vm.settings.workbenchAnswerLead == .decimal)
+        let primarySize = CGFloat(max(14, vm.settings.mathFontSize - 2))
+
+        return HStack(alignment: .center, spacing: 8) {
+            answerPart(display.primary, fontSize: primarySize, color: ScalarBrand.ink)
+
+            // A short note reads as the answer's unit: `R = 4.7k  # Ω` shows 4.7 k Ω.
+            if let note, note.count <= 16 {
+                Text(note)
+                    .font(.system(size: 13))
+                    .foregroundStyle(ScalarBrand.inkSecondary)
+                    .lineLimit(1)
             }
 
-            if !isComment && !trimmed.isEmpty {
-                Button("Inspect") {
-                    withAnimation(springAnim) {
-                        vm.showInspector = true
-                    }
+            if let secondary = display.secondary {
+                HStack(spacing: 4) {
+                    Text(display.secondaryPrefix)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(ScalarBrand.inkTertiary)
+                    answerPart(secondary, fontSize: 12.5, color: ScalarBrand.inkSecondary)
+                }
+            }
+
+            rowSecondaryChip(for: line)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func answerPart(_ part: RowAnswerDisplay.Part, fontSize: CGFloat, color: Color) -> some View {
+        switch part {
+        case .latex(let latex):
+            MathFormulaView(latex: latex, fontSize: fontSize, color: color)
+        case .text(let text):
+            Text(text)
+                .font(.system(size: fontSize, weight: .regular))
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .contentTransition(.numericText())
+        }
+    }
+
+    // MARK: Line Problems & Hints
+
+    private func lineErrorView(_ error: ExplainedError, source: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Self.errorRed)
+                Text(error.message)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Self.errorRed)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let excerpt = errorExcerpt(source, position: error.position) {
+                excerpt
+                    .font(.system(size: 12, design: .monospaced))
+                    .lineLimit(1)
+                    .padding(.leading, 17)
+            }
+
+            if let hint = error.hint {
+                Text(hint)
+                    .font(ScalarFont.caption)
+                    .foregroundStyle(ScalarBrand.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 17)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The text around the problem, with the character at fault in red.
+    private func errorExcerpt(_ source: String, position: Int?) -> Text? {
+        guard let position else { return nil }
+        let chars = Array(source)
+        guard position >= 0, position < chars.count else { return nil }
+        let start = max(0, position - 28)
+        let end = min(chars.count, position + 16)
+        let before = (start > 0 ? "…" : "") + String(chars[start..<position])
+        let after = String(chars[(position + 1)..<end]) + (end < chars.count ? "…" : "")
+
+        let beforeText: Text = Text(before).foregroundStyle(ScalarBrand.inkTertiary)
+        let markedText: Text = Text(String(chars[position]))
+            .foregroundStyle(Self.errorRed)
+            .bold()
+            .underline(true, color: Self.errorRed)
+        let afterText: Text = Text(after).foregroundStyle(ScalarBrand.inkTertiary)
+        return Text("\(beforeText)\(markedText)\(afterText)")
+    }
+
+    private func syntaxHintView(_ entry: SyntaxGuideEntry, canComplete: Bool) -> some View {
+        let example = "e.g. " + entry.example
+        return HStack(spacing: ScalarSpace.s) {
+            Image(systemName: "lightbulb")
+                .font(.system(size: 10))
+                .foregroundStyle(ScalarBrand.inkTertiary)
+            Text(entry.summary)
+                .font(ScalarFont.caption)
+                .foregroundStyle(ScalarBrand.inkSecondary)
+                .fixedSize()
+            Text(example)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(ScalarBrand.inkTertiary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if canComplete {
+                Text("⇥ Tab completes")
+                    .font(ScalarFont.meta)
+                    .foregroundStyle(ScalarBrand.inkTertiary)
+                    .fixedSize()
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Line Commands (the ⋯ menu and the right-click menu)
+
+    private func lineActionsMenu(for line: ScratchpadLine, index: Int, totalLines: Int) -> some View {
+        Menu {
+            lineCommandItems(for: line, index: index, totalLines: totalLines)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(ScalarBrand.inkSecondary)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderless)
+        .menuIndicator(.hidden)
+        .frame(width: 24, height: 24)
+        .contentShape(Rectangle())
+        .help("Line Actions: copy, inspect, plot, scrub, move")
+        .accessibilityLabel("Actions for line \(index + 1)")
+    }
+
+    @ViewBuilder
+    private func lineCommandItems(for line: ScratchpadLine, index: Int, totalLines: Int) -> some View {
+        let expression = vm.expressionText(of: line).trimmingCharacters(in: .whitespaces)
+        let isCalculable = !expression.isEmpty && !vm.isCommentInput(expression)
+        let hasResult = (line.lastLatex?.isEmpty == false) || (line.lastExact?.isEmpty == false)
+        let decimal = line.lastNumeric.flatMap { ($0.isEmpty || $0 == line.lastExact) ? nil : $0 }
+        let canScrub = vm.parameterScrubSpec(for: line) != nil
+        let isScrubberOpen = canScrub && vm.openScrubberLineIDs.contains(line.id)
+        let isPinned = vm.isLinePinnedForPlot(line.id)
+
+        if hasResult {
+            Button("Copy Result") {
+                vm.copyText(line.lastExact ?? line.lastNumeric ?? "", label: "Result")
+            }
+            if let decimal {
+                Button("Copy Decimal") {
+                    vm.copyText(decimal, label: "Decimal")
+                }
+            }
+            Button("Copy LaTeX") {
+                vm.copyText(line.lastLatex ?? line.lastExact ?? "", label: "LaTeX")
+            }
+            Divider()
+        }
+
+        if isCalculable {
+            Button("Inspect") {
+                withAnimation(springAnim) {
                     vm.selectLineForInspection(line, openInspector: true)
                 }
-                Button("Plot") {
-                    withAnimation(springAnim) {
-                        vm.showPlotPane = true
-                    }
+            }
+            Button("Plot") {
+                withAnimation(springAnim) {
                     vm.plotLine(line)
                 }
-                Button(isPinnedOverlay ? "Unpin from Plot Overlay" : "Pin to Plot Overlay") {
+            }
+            Button(isPinned ? "Unpin from Plot Overlay" : "Pin to Plot Overlay") {
+                withAnimation(springAnim) {
+                    vm.togglePinLineForPlot(line.id)
+                }
+            }
+            if canScrub {
+                Button(isScrubberOpen ? "Hide Scrubber" : "Scrub Value") {
                     withAnimation(springAnim) {
-                        vm.togglePinLineForPlot(line.id)
+                        vm.toggleScrubber(for: line)
                     }
-                }
-                if scrubSpec != nil {
-                    Button(isScrubberOpen ? "Hide Parameter Scrubber" : "Scrub Parameter") {
-                        withAnimation(springAnim) {
-                            vm.toggleScrubber(for: line)
-                        }
-                    }
-                }
-                Divider()
-            }
-
-            Button("Duplicate Line") {
-                _ = vm.duplicateLine(id: line.id)
-            }
-            if index > 0 {
-                Button("Move Up (⌥↑)") {
-                    vm.moveLine(id: line.id, direction: -1)
-                }
-            }
-            if index < totalLines - 1 {
-                Button("Move Down (⌥↓)") {
-                    vm.moveLine(id: line.id, direction: 1)
                 }
             }
             Divider()
-            Button("Delete Line", role: .destructive) {
-                _ = vm.deleteLine(id: line.id)
+        }
+
+        Button("Duplicate Line") {
+            _ = vm.duplicateLine(id: line.id)
+        }
+        if index > 0 {
+            Button("Move Line Up") {
+                vm.moveLine(id: line.id, direction: -1)
             }
+        }
+        if index < totalLines - 1 {
+            Button("Move Line Down") {
+                vm.moveLine(id: line.id, direction: 1)
+            }
+        }
+        Divider()
+        Button("Delete Line", role: .destructive) {
+            _ = vm.deleteLine(id: line.id)
         }
     }
 
@@ -1076,7 +1307,14 @@ struct ComprehensiveModeView: View {
                 HStack(spacing: ScalarSpace.s) {
                     Text(formatSummary)
                     Text("·")
-                    Text("↩ New line   ⌘Z Undo")
+                    Text("↩ New line   ⌘K Commands   ⌘Z Undo")
+                }
+                .fixedSize()
+
+                HStack(spacing: ScalarSpace.s) {
+                    Text(formatSummary)
+                    Text("·")
+                    Text("⌘K Commands")
                 }
                 .fixedSize()
 
@@ -1201,12 +1439,13 @@ struct ComprehensiveModeView: View {
         return HStack(spacing: 8) {
             Text(binding.isFunction ? "fn" : "var")
                 .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                .foregroundStyle(binding.isFunction ? ScalarBrand.inkSecondary : ScalarBrand.accentText)
-                .padding(.horizontal, 5)
+                .foregroundStyle(ScalarBrand.inkSecondary)
+                .frame(minWidth: 22)
+                .padding(.horizontal, 3)
                 .padding(.vertical, 1.5)
                 .background(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill((binding.isFunction ? ScalarBrand.inkSecondary : ScalarBrand.accent).opacity(0.13))
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.06))
                 )
 
             Text(binding.name)
@@ -1250,6 +1489,8 @@ struct ComprehensiveModeView: View {
     private func inspectorCard(_ item: InspectorDisplayItem) -> some View {
         let isHovered = hoveredInspectorID == item.id
         let isStability = item.label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "stability"
+        // "Poles: none" is a fact, not a formula: plain text, nothing to insert or copy.
+        let isEmptyValue = ["", "none", "\\text{none}"].contains(item.exact.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
 
         return VStack(alignment: .leading, spacing: ScalarSpace.xs) {
             HStack(alignment: .center, spacing: ScalarSpace.xs) {
@@ -1259,7 +1500,7 @@ struct ComprehensiveModeView: View {
                 Spacer()
 
                 HStack(spacing: 2) {
-                    if !isStability {
+                    if !isStability && !isEmptyValue {
                         Button {
                             vm.insertInspectorItem(item)
                         } label: {
@@ -1281,12 +1522,17 @@ struct ComprehensiveModeView: View {
                         vm.copyText(item.exact, label: item.label)
                     }
                 }
-                .opacity(isHovered ? 1.0 : 0.0)
-                .allowsHitTesting(isHovered)
+                .opacity(isHovered && !isEmptyValue ? 1.0 : 0.0)
+                .allowsHitTesting(isHovered && !isEmptyValue)
             }
 
             if isStability {
                 stabilityBadge(for: item.exact)
+            } else if isEmptyValue {
+                Text("None")
+                    .font(ScalarFont.body)
+                    .foregroundStyle(ScalarBrand.inkTertiary)
+                    .padding(.vertical, 2)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     MathFormulaView(
@@ -1452,7 +1698,7 @@ struct ComprehensiveModeView: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Capsule().fill(ScalarBrand.accent.opacity(0.10)))
+                    .background(Capsule().fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055)))
                 }
 
                 Spacer(minLength: 8)
@@ -1472,16 +1718,17 @@ struct ComprehensiveModeView: View {
                             Text("Range")
                                 .font(.system(size: 11, weight: .medium))
                         }
-                        .foregroundStyle(vm.hasCustomPlotRange ? ScalarBrand.accentText : glassSecondaryInk)
+                        .foregroundStyle(vm.hasCustomPlotRange ? glassInk : glassSecondaryInk)
                         .padding(.horizontal, ScalarSpace.m)
                         .frame(height: 28)
+                        .background(
+                            Capsule()
+                                .fill(Color.primary.opacity(vm.hasCustomPlotRange ? 0.10 : 0))
+                        )
                     }
                     .buttonStyle(.plain)
-                    .scalarGlassCapsule(
-                        interactive: true,
-                        tint: vm.hasCustomPlotRange ? ScalarBrand.accent.opacity(0.18) : nil
-                    )
-                    .help("Configure Plot Range")
+                    .scalarGlassCapsule(interactive: true)
+                    .help(vm.hasCustomPlotRange ? "Plot Range (custom)" : "Plot Range")
                     .popover(isPresented: $showRangePopover, arrowEdge: .top) {
                         plotRangePopover
                     }
@@ -1694,6 +1941,184 @@ struct ComprehensiveModeView: View {
         .background(sidebarSurface)
     }
 
+    /// History over the sheet, when the window is too narrow to dock it beside the sheet.
+    private var floatingHistory: some View {
+        ZStack(alignment: .topLeading) {
+            // A click on the sheet around it puts History away, as a popover would.
+            Color.black.opacity(0.0001)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(springAnim) {
+                        vm.showHistoryDrawer = false
+                    }
+                }
+
+            historyDrawer
+                .frame(width: Self.historyWidth)
+                .frame(maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: ScalarRadius.pane, style: .continuous))
+                .scalarGlass(
+                    in: RoundedRectangle(cornerRadius: ScalarRadius.pane, style: .continuous),
+                    tint: ScalarBrand.canvas.opacity(colorScheme == .dark ? 0.72 : 0.78)
+                )
+                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.14), radius: 22, x: 0, y: 10)
+                .padding(ScalarSpace.s)
+        }
+    }
+
+    // MARK: - Command Palette (⌘K)
+
+    private var commandPaletteOverlay: some View {
+        ZStack(alignment: .top) {
+            Color.black.opacity(colorScheme == .dark ? 0.28 : 0.12)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    vm.isCommandPaletteOpen = false
+                }
+
+            WorkbenchCommandPalette(commands: paletteCommands) {
+                vm.isCommandPaletteOpen = false
+            }
+            .padding(.top, Self.toolbarHeight + ScalarSpace.xl)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Every Workbench command, for the palette. The shortcuts match the menu bar.
+    private var paletteCommands: [WorkbenchPaletteCommand] {
+        let angleTitle = vm.settings.angleMode == .rad ? "Use Degrees" : "Use Radians"
+        let imagTitle = vm.settings.imagUnit == .j ? "Write the Imaginary Unit as i" : "Write the Imaginary Unit as j"
+
+        var commands: [WorkbenchPaletteCommand] = [
+            WorkbenchPaletteCommand(id: "sheet.new", title: "New Sheet", systemImage: "plus.rectangle.on.rectangle", shortcut: "⌘T", keywords: "tab add") {
+                withAnimation(springAnim) {
+                    _ = vm.addSheet()
+                }
+            },
+            WorkbenchPaletteCommand(id: "sheet.rename", title: "Rename Sheet…", systemImage: "pencil", keywords: "tab title") {
+                vm.requestRenameActiveSheet()
+            },
+            WorkbenchPaletteCommand(id: "sheet.close", title: "Close Sheet", systemImage: "xmark.rectangle", keywords: "tab remove") {
+                withAnimation(springAnim) {
+                    vm.closeActiveSheet()
+                }
+            },
+            WorkbenchPaletteCommand(id: "sheet.clear", title: "Clear Sheet", systemImage: "trash", keywords: "erase empty") {
+                vm.clearActiveSheet()
+            },
+            WorkbenchPaletteCommand(id: "window.new", title: "New Window", systemImage: "macwindow.badge.plus", shortcut: "⌘N") {
+                onNewWindow()
+            },
+
+            WorkbenchPaletteCommand(id: "line.inspect", title: "Inspect Line", systemImage: "sparkle.magnifyingglass", shortcut: "⌘I", keywords: "forms derivative roots") {
+                withAnimation(springAnim) {
+                    vm.inspectSelectedLine()
+                }
+            },
+            WorkbenchPaletteCommand(id: "line.plot", title: "Plot Line", systemImage: "chart.xyaxis.line", shortcut: "⇧⌘P", keywords: "graph bode") {
+                withAnimation(springAnim) {
+                    vm.plotSelectedLine()
+                }
+            },
+            WorkbenchPaletteCommand(id: "line.pin", title: "Pin Line to Plot Overlay", systemImage: "pin", keywords: "compare overlay unpin") {
+                withAnimation(springAnim) {
+                    vm.togglePinSelectedLine()
+                }
+            },
+            WorkbenchPaletteCommand(id: "line.scrub", title: "Scrub Value", systemImage: "slider.horizontal.3", keywords: "slider parameter") {
+                withAnimation(springAnim) {
+                    vm.toggleScrubberForSelectedLine()
+                }
+            },
+            WorkbenchPaletteCommand(id: "line.duplicate", title: "Duplicate Line", systemImage: "plus.square.on.square", shortcut: "⌘D", keywords: "copy") {
+                vm.duplicateSelectedLine()
+            },
+            WorkbenchPaletteCommand(id: "line.up", title: "Move Line Up", systemImage: "arrow.up", shortcut: "⌥↑") {
+                vm.moveSelectedLine(direction: -1)
+            },
+            WorkbenchPaletteCommand(id: "line.down", title: "Move Line Down", systemImage: "arrow.down", shortcut: "⌥↓") {
+                vm.moveSelectedLine(direction: 1)
+            },
+            WorkbenchPaletteCommand(id: "line.delete", title: "Delete Line", systemImage: "delete.left", shortcut: "⌘⌫", keywords: "remove") {
+                if let id = vm.selectedLineID {
+                    _ = vm.deleteLine(id: id)
+                }
+            },
+            WorkbenchPaletteCommand(id: "copy.result", title: "Copy Result", systemImage: "doc.on.doc", shortcut: "⌘C", keywords: "answer clipboard") {
+                vm.copySelectedResult()
+            },
+            WorkbenchPaletteCommand(id: "copy.decimal", title: "Copy Decimal", systemImage: "number", shortcut: "⌥⌘C", keywords: "approximate clipboard") {
+                vm.copySelectedDecimal()
+            },
+            WorkbenchPaletteCommand(id: "copy.latex", title: "Copy LaTeX", systemImage: "function", shortcut: "⇧⌘C", keywords: "tex clipboard") {
+                vm.copySelectedLatex()
+            },
+
+            WorkbenchPaletteCommand(id: "view.history", title: vm.showHistoryDrawer ? "Hide History" : "Show History", systemImage: "sidebar.left", shortcut: "⌃⌘S", keywords: "toggle past") {
+                withAnimation(springAnim) {
+                    vm.showHistoryDrawer.toggle()
+                }
+            },
+            WorkbenchPaletteCommand(id: "view.inspector", title: vm.showInspector ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.right", shortcut: "⌥⌘I", keywords: "toggle") {
+                withAnimation(springAnim) {
+                    vm.showInspector.toggle()
+                }
+            },
+            WorkbenchPaletteCommand(id: "view.plotter", title: vm.showPlotPane ? "Hide Plotter" : "Show Plotter", systemImage: "chart.xyaxis.line", shortcut: "⌥⌘P", keywords: "toggle graph") {
+                withAnimation(springAnim) {
+                    vm.togglePlotPane()
+                }
+            },
+            WorkbenchPaletteCommand(id: "mode.angle", title: angleTitle, systemImage: "angle", keywords: "rad deg angle mode") {
+                vm.toggleAngleMode()
+            },
+            WorkbenchPaletteCommand(id: "mode.imag", title: imagTitle, systemImage: "i.circle", keywords: "complex imaginary unit") {
+                vm.toggleImagUnit()
+            },
+
+            WorkbenchPaletteCommand(id: "export.markdown", title: "Copy Sheet as Markdown", systemImage: "doc.plaintext", keywords: "export") {
+                vm.copySheetAsMarkdown()
+            },
+            WorkbenchPaletteCommand(id: "export.latex", title: "Copy Sheet as LaTeX", systemImage: "sum", keywords: "export tex") {
+                vm.copySheetAsLatex()
+            },
+            WorkbenchPaletteCommand(id: "app.settings", title: "Settings…", systemImage: "gearshape", shortcut: "⌘,", keywords: "preferences") {
+                onOpenSettings()
+            }
+        ]
+
+        if vm.activePlotPayload != nil {
+            commands.append(
+                WorkbenchPaletteCommand(id: "export.png", title: "Copy Plot as PNG", systemImage: "photo", keywords: "export image") {
+                    vm.copyPlotAsPNG(colorScheme: colorScheme)
+                }
+            )
+        }
+
+        // Examples to learn the syntax from: each one goes on a new line.
+        let basics: [(String, String, String)] = [
+            ("A value with a unit note", "R = 4.7k  # Ω", "variable assign si prefix note"),
+            ("A function", "f(x) = sin(x)/x", "define"),
+            ("A transfer function", "H(s) = 1/(1 + s*R*C)", "laplace filter bode"),
+            ("Resistors in parallel", "4.7k || 10k", "parallel")
+        ]
+        for (index, basic) in basics.enumerated() {
+            commands.append(
+                WorkbenchPaletteCommand(id: "example.basic.\(index)", title: "Example: \(basic.0)", systemImage: "text.insert", detail: basic.1, keywords: "example syntax insert " + basic.2) {
+                    vm.insertLineText(basic.1)
+                }
+            )
+        }
+        for entry in ScalarSyntaxGuide.entries {
+            commands.append(
+                WorkbenchPaletteCommand(id: "example.\(entry.keyword)", title: "Example: \(entry.summary)", systemImage: "text.insert", detail: entry.example, keywords: "example syntax insert " + entry.keyword) {
+                    vm.insertLineText(entry.example)
+                }
+            )
+        }
+        return commands
+    }
+
     private func historyRow(_ entry: HistoryEntry) -> some View {
         let isHovered = hoveredHistoryID == entry.id
 
@@ -1746,7 +2171,7 @@ struct ComprehensiveModeView: View {
                 .fill(
                     isHovered
                         ? Color.primary.opacity(0.05)
-                        : (entry.isPinned ? ScalarBrand.accent.opacity(colorScheme == .dark ? 0.06 : 0.045) : Color.clear)
+                        : (entry.isPinned ? Color.primary.opacity(colorScheme == .dark ? 0.035 : 0.025) : Color.clear)
                 )
         )
         .onHover { hovering in
@@ -1801,6 +2226,18 @@ struct ComprehensiveModeView: View {
             .keyboardShortcut("t", modifiers: .command)
             Button("") { showExportPopover.toggle() }
                 .keyboardShortcut("e", modifiers: .command)
+            Button("") { vm.isCommandPaletteOpen.toggle() }
+                .keyboardShortcut("k", modifiers: .command)
+            // ⌘C copies the text you've selected; with nothing selected it copies the selected
+            // line's answer, as in the Quick Bar.
+            Button("") {
+                if FieldEditorBridge.hasSelection || (FieldEditorBridge.activeEditor != nil && focusedLineID == nil) {
+                    FieldEditorBridge.send(#selector(NSText.copy(_:)))
+                } else {
+                    vm.copySelectedResult()
+                }
+            }
+            .keyboardShortcut("c", modifiers: .command)
             // ⌘⌫ keeps its macOS meaning (delete to the start of the line) in any field being
             // edited: a line with text, the History search, a tab title. On an empty line, or with
             // no field being edited, it deletes the line. Undo with ⌘Z.
@@ -1822,5 +2259,74 @@ struct ComprehensiveModeView: View {
         .opacity(0)
         .frame(width: 0, height: 0)
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Line Answer Display
+
+/// What a line's answer shows first, and the other form beside it in a smaller, quieter size.
+private struct RowAnswerDisplay {
+    enum Part {
+        case latex(String)
+        case text(String)
+    }
+
+    var primary: Part
+    /// The decimal under an exact answer, or the exact form under a decimal one.
+    var secondary: Part?
+    /// `≈` before a decimal, `=` before an exact form.
+    var secondaryPrefix: String = "≈"
+
+    @MainActor
+    init(line: ScratchpadLine, decimalFirst: Bool) {
+        let latex = line.lastLatex.flatMap { $0.isEmpty ? nil : $0 }
+        let exact = line.lastExact.flatMap { $0.isEmpty ? nil : $0 }
+        let decimal = line.lastNumeric.flatMap { ($0.isEmpty || $0 == exact) ? nil : $0 }
+        let exactPart: Part = latex.map { Part.latex($0) } ?? .text(exact ?? "")
+        let isNumber = line.lastKind.map { [ResultKind.number, .integer, .complex].contains($0) } ?? false
+
+        if decimalFirst, isNumber, let decimal {
+            // A number reads best as a number: 338.6 first, then = 1/(2π·…) for those who want it.
+            primary = .latex(ScalarViewModel.numericDisplayLatex(decimal))
+            secondary = exactPart
+            secondaryPrefix = "="
+        } else {
+            primary = exactPart
+            secondary = decimal.map { Part.text($0) }
+            secondaryPrefix = "≈"
+        }
+    }
+}
+
+// MARK: - Settled Reveal
+
+/// Shows its content once `key` has stopped changing for `delay` seconds (at once when `delay`
+/// is zero). A line's problem waits until you pause typing instead of flashing on every key.
+private struct SettledReveal<Content: View>: View {
+    let key: String
+    let delay: Double
+    @ViewBuilder let content: () -> Content
+
+    @State private var isShown: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if isShown {
+                content()
+                    .transition(.opacity)
+            }
+        }
+        .task(id: key) {
+            guard delay > 0 else {
+                isShown = true
+                return
+            }
+            isShown = false
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.16)) {
+                isShown = true
+            }
+        }
     }
 }
